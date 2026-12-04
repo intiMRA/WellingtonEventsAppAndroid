@@ -1,0 +1,325 @@
+package nz.wellingtonevents.app.burger.list
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import nz.wellingtonevents.app.R
+import nz.wellingtonevents.app.actions.BurgerActionsManager
+import nz.wellingtonevents.app.actions.BurgerCalendarEdit
+import nz.wellingtonevents.app.alerts.AlertMessage
+import nz.wellingtonevents.app.burger.BurgerFilters
+import nz.wellingtonevents.app.burger.BurgerModel
+import nz.wellingtonevents.app.burger.BurgerRepository
+import nz.wellingtonevents.app.burger.BurgerRepositoryError
+import nz.wellingtonevents.app.filters.BeerMatchesFilter
+import nz.wellingtonevents.app.filters.BurgerDistanceFilter
+import nz.wellingtonevents.app.filters.BurgerFavouritesFilter
+import nz.wellingtonevents.app.filters.BurgerFilter
+import nz.wellingtonevents.app.filters.BurgerFilterId
+import nz.wellingtonevents.app.filters.BurgerSearchFilter
+import nz.wellingtonevents.app.filters.ChipTitle
+import nz.wellingtonevents.app.filters.DietaryRestrictionsFilter
+import nz.wellingtonevents.app.filters.FilterChipModel
+import nz.wellingtonevents.app.filters.PriceFilter
+import nz.wellingtonevents.app.filters.ProteinFilter
+import nz.wellingtonevents.app.filters.SidesFilter
+import nz.wellingtonevents.app.filters.applying
+import nz.wellingtonevents.app.filters.debouncedSearch
+import nz.wellingtonevents.app.filters.distanceChip
+import nz.wellingtonevents.app.filters.optionsChip
+import nz.wellingtonevents.app.filters.replacing
+import nz.wellingtonevents.app.filters.selectedFilter
+import nz.wellingtonevents.app.filters.toggling
+import nz.wellingtonevents.app.filters.withSearch
+import nz.wellingtonevents.app.location.DistanceCalculator
+import nz.wellingtonevents.app.location.LocationProvider
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+
+/** What the burger list presents on top of itself (iOS `BurgerListViewModel.Destination`). */
+sealed interface BurgerListDestination {
+    /** A snackbar message; the screen calls [BurgerListViewModel.resetRoute] once it has been shown. */
+    data class Alert(val message: AlertMessage) : BurgerListDestination
+
+    /** The multi-select sheet for [id] (restrictions, proteins or beers), with the feed's [options]. */
+    data class FilterOptions(val id: BurgerFilterId, val options: List<String>, val selected: List<String>) : BurgerListDestination
+
+    /** The Distance sheet, opened on the applied distance (0 when none). */
+    data class Distance(val distanceKm: Double) : BurgerListDestination
+
+    /** The Price sheet: a slider from [min] to [max] NZD, opened on [selectedPrice]. */
+    data class Price(val selectedPrice: Double, val min: Double, val max: Double) : BurgerListDestination
+
+    data class EditCalendar(val edit: BurgerCalendarEdit) : BurgerListDestination
+}
+
+data class BurgerListUiState(
+    /** The first load: the brand fountain replaces the list. */
+    val isLoading: Boolean = true,
+    /** A pull to refresh: the list stays, under the refresh indicator. */
+    val isRefreshing: Boolean = false,
+    val burgers: List<BurgerModel> = emptyList(),
+    val searchText: String = "",
+    val selectedFilters: List<BurgerFilter> = emptyList(),
+    val route: BurgerListDestination? = null,
+    /** Increments each time the filters are applied; the list scrolls to the top when it changes. */
+    val scrollToTopRequests: Int = 0,
+) {
+    /** Loading or refreshing: the search, chips and favourites toggle are disabled, as on iOS. */
+    val isBusy: Boolean get() = isLoading || isRefreshing
+
+    val isFavouritesFilterOn: Boolean get() = isSelected(BurgerFilterId.Favorited)
+
+    fun isSelected(id: BurgerFilterId): Boolean = selectedFilters.any { it.id == id }
+
+    /** The chip row, in iOS order. Distance shows only with location permission. */
+    fun chips(isLocationAuthorised: Boolean): List<FilterChipModel<BurgerFilterId>> = buildList {
+        add(
+            optionsChip(
+                BurgerFilterId.DietaryRestrictions,
+                R.string.restrictions,
+                R.string.chip_restriction_value,
+                R.string.chip_restrictions_selected,
+                selectedFilters.selectedFilter<DietaryRestrictionsFilter>()?.restrictions,
+            ),
+        )
+        add(
+            optionsChip(
+                BurgerFilterId.Protein,
+                R.string.proteins,
+                R.string.chip_protein_value,
+                R.string.chip_proteins_selected,
+                selectedFilters.selectedFilter<ProteinFilter>()?.proteins,
+            ),
+        )
+        if (isLocationAuthorised) {
+            add(distanceChip(BurgerFilterId.Distance, selectedFilters.selectedFilter<BurgerDistanceFilter>()?.distanceKm))
+        }
+        val maxPrice = selectedFilters.selectedFilter<PriceFilter>()?.maxPrice
+        val priceTitle = maxPrice?.let { ChipTitle.MaxPrice(it) } ?: ChipTitle.Plain(R.string.price)
+        add(FilterChipModel(BurgerFilterId.Price, priceTitle, isSelected = maxPrice != null, hasOptions = true))
+        add(
+            optionsChip(
+                BurgerFilterId.BeerMatches,
+                R.string.beers,
+                R.string.chip_beer_value,
+                R.string.chip_beers_selected,
+                selectedFilters.selectedFilter<BeerMatchesFilter>()?.beerMatches,
+            ),
+        )
+        add(
+            FilterChipModel(
+                BurgerFilterId.SidesIncluded,
+                ChipTitle.Plain(R.string.with_sides_2),
+                isSelected(BurgerFilterId.SidesIncluded),
+                hasOptions = false,
+            ),
+        )
+    }
+}
+
+/** Port of iOS `BurgerListViewModel`. */
+class BurgerListViewModel(
+    private val repository: BurgerRepository,
+    private val actionsManager: BurgerActionsManager,
+    private val locationProvider: LocationProvider,
+    private val distanceCalculator: DistanceCalculator,
+    private val loadingDuration: Duration = LOADING_DURATION,
+) : ViewModel() {
+    private val _uiState = MutableStateFlow(BurgerListUiState())
+    val uiState: StateFlow<BurgerListUiState> = _uiState.asStateFlow()
+
+    private val searchText = MutableStateFlow("")
+    private var allBurgers: List<BurgerModel> = emptyList()
+    private var feedFilters: BurgerFilters? = null
+    private var fetchJob: Job? = null
+    private var distanceJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            searchText.debouncedSearch().collect(::didTypeSearch)
+        }
+        launchFetch(isRefresh = false)
+    }
+
+    /** Pull to refresh: the same fetch as the first load, shown with the refresh indicator. */
+    fun refresh() = launchFetch(isRefresh = true)
+
+    fun onSearchTextChanged(text: String) {
+        _uiState.update { it.copy(searchText = text) }
+        searchText.value = text
+    }
+
+    /** Toggles the favourites filter with a snapshot of the current favourites. */
+    fun didTapFavouritesFilter() {
+        val favouriteIds = actionsManager.favourites.value.mapTo(HashSet()) { it.id }
+        applyFilters(_uiState.value.selectedFilters.toggling(BurgerFavouritesFilter(favouriteIds)))
+    }
+
+    /** With Sides toggles; the other chips open their sheet. */
+    fun onChipTapped(id: BurgerFilterId) {
+        when (id) {
+            BurgerFilterId.SidesIncluded -> applyFilters(_uiState.value.selectedFilters.toggling(SidesFilter))
+            BurgerFilterId.DietaryRestrictions -> expandFilter(id, feedFilters?.dietaryRequirements.orEmpty())
+            BurgerFilterId.Protein -> expandFilter(id, feedFilters?.proteins.orEmpty())
+            BurgerFilterId.BeerMatches -> expandFilter(id, feedFilters?.beerMatch.orEmpty())
+            BurgerFilterId.Distance -> showDistanceSelector()
+            BurgerFilterId.Price -> showPriceSelector()
+            BurgerFilterId.Favorited, BurgerFilterId.Search -> Unit
+        }
+    }
+
+    /** Replaces the restrictions, proteins or beers filter with [values]. */
+    fun didSelectFilterValues(values: List<String>, id: BurgerFilterId) {
+        val filter = when (id) {
+            BurgerFilterId.DietaryRestrictions -> DietaryRestrictionsFilter(values)
+            BurgerFilterId.BeerMatches -> BeerMatchesFilter(values)
+            BurgerFilterId.Protein -> ProteinFilter(values)
+            else -> return
+        }
+        applyFilters(_uiState.value.selectedFilters.replacing(filter))
+    }
+
+    /** Applies the distance from where the user is now; with no location the filter matches nothing, as on iOS. */
+    fun didSelectDistance(distanceKm: Double) {
+        resetRoute()
+        distanceJob?.cancel()
+        distanceJob = viewModelScope.launch {
+            val filter = BurgerDistanceFilter(distanceKm, locationProvider.currentLocation(), distanceCalculator)
+            applyFilters(_uiState.value.selectedFilters.replacing(filter))
+        }
+    }
+
+    fun didSelectPrice(maxPrice: Double) {
+        resetRoute()
+        applyFilters(_uiState.value.selectedFilters.replacing(PriceFilter(maxPrice)))
+    }
+
+    fun clearFilters(ids: Collection<BurgerFilterId>) {
+        if (BurgerFilterId.Distance in ids) distanceJob?.cancel()
+        applyFilters(_uiState.value.selectedFilters.filterNot { it.id in ids })
+    }
+
+    fun onFavouriteTapped(burger: BurgerModel) {
+        viewModelScope.launch {
+            actionsManager.toggleFavourite(burger, ::showAlert)
+            didFavoriteBurger()
+        }
+    }
+
+    /** iOS `presentEditCalendar`: opens the calendar app on the burger's event, or on a new one. */
+    fun onCalendarTapped(burger: BurgerModel) {
+        viewModelScope.launch {
+            route(BurgerListDestination.EditCalendar(BurgerCalendarEdit(burger, actionsManager.calendarEditRequest(burger))))
+        }
+    }
+
+    fun didLaunchCalendar() {
+        val current = _uiState.value.route as? BurgerListDestination.EditCalendar ?: return
+        route(current.copy(edit = current.edit.copy(launched = true)))
+    }
+
+    fun calendarLaunchFailed() = showAlert(AlertMessage.EditCalendarFailed)
+
+    /** Back from the calendar app: searches again and shows what changed. */
+    fun onCalendarEditorClosed() {
+        val edit = (_uiState.value.route as? BurgerListDestination.EditCalendar)?.edit ?: return
+        if (!edit.launched) return
+        viewModelScope.launch {
+            val message = actionsManager.calendarEditFinished(edit.burger, edit.request)
+            if (message != null) showAlert(message) else resetRoute()
+        }
+    }
+
+    /** The feed's burger [id], for the details screen; null when it isn't loaded. */
+    fun burger(id: String): BurgerModel? = allBurgers.firstOrNull { it.id == id }
+
+    fun resetRoute() {
+        _uiState.update { it.copy(route = null) }
+    }
+
+    private fun launchFetch(isRefresh: Boolean) {
+        if (fetchJob?.isActive == true) return
+        fetchJob = viewModelScope.launch { fetchBurgers(isRefresh) }
+    }
+
+    /** iOS `fetchBurgers`: clears the filters; a failed fetch shows no burgers and no message. */
+    private suspend fun fetchBurgers(isRefresh: Boolean) {
+        distanceJob?.cancel()
+        _uiState.update {
+            if (isRefresh) it.copy(selectedFilters = emptyList(), isRefreshing = true) else it.copy(selectedFilters = emptyList(), isLoading = true)
+        }
+        val response = try {
+            repository.fetchBurgers()
+        } catch (_: BurgerRepositoryError) {
+            null
+        }
+        allBurgers = response?.burgers.orEmpty()
+        feedFilters = response?.filters
+        _uiState.update { it.copy(burgers = allBurgers) }
+        actionsManager.loadFavourites()
+        actionsManager.refreshCalendar(allBurgers)
+        delay(loadingDuration)
+        _uiState.update { it.copy(isLoading = false, isRefreshing = false) }
+    }
+
+    /** iOS `expandFilter`: no sheet when the feed has no values for [id]. */
+    private fun expandFilter(id: BurgerFilterId, options: List<String>) {
+        if (options.isEmpty()) return
+        val selected = when (id) {
+            BurgerFilterId.DietaryRestrictions -> _uiState.value.selectedFilters.selectedFilter<DietaryRestrictionsFilter>()?.restrictions
+            BurgerFilterId.BeerMatches -> _uiState.value.selectedFilters.selectedFilter<BeerMatchesFilter>()?.beerMatches
+            BurgerFilterId.Protein -> _uiState.value.selectedFilters.selectedFilter<ProteinFilter>()?.proteins
+            else -> null
+        }
+        route(BurgerListDestination.FilterOptions(id, options, selected.orEmpty()))
+    }
+
+    private fun showDistanceSelector() {
+        val distance = _uiState.value.selectedFilters.selectedFilter<BurgerDistanceFilter>()?.distanceKm
+        route(BurgerListDestination.Distance(distance ?: 0.0))
+    }
+
+    /** Opens on the applied maximum, else the feed's highest price; 0 to 0 without a feed, as on iOS. */
+    private fun showPriceSelector() {
+        val range = feedFilters?.priceRange
+        val applied = _uiState.value.selectedFilters.selectedFilter<PriceFilter>()?.maxPrice
+        route(BurgerListDestination.Price(selectedPrice = applied ?: range?.max ?: 0.0, min = range?.min ?: 0.0, max = range?.max ?: 0.0))
+    }
+
+    private fun didTypeSearch(text: String) =
+        applyFilters(_uiState.value.selectedFilters.withSearch(text, BurgerFilterId.Search, ::BurgerSearchFilter))
+
+    /** With the favourites filter on, removes burgers that were just un-favourited (new ones aren't added). */
+    private fun didFavoriteBurger() {
+        if (!_uiState.value.isFavouritesFilterOn) return
+        _uiState.update { state -> state.copy(burgers = state.burgers.filter { actionsManager.isBurgerFavourited(it.id) }) }
+    }
+
+    private fun applyFilters(selected: List<BurgerFilter>) {
+        _uiState.update {
+            it.copy(
+                selectedFilters = selected,
+                burgers = allBurgers.applying(selected),
+                scrollToTopRequests = it.scrollToTopRequests + 1,
+            )
+        }
+    }
+
+    private fun showAlert(message: AlertMessage) = route(BurgerListDestination.Alert(message))
+
+    private fun route(destination: BurgerListDestination) {
+        _uiState.update { it.copy(route = destination) }
+    }
+
+    companion object {
+        /** iOS keeps the loading screen for the fetch plus 2 s; a refresh keeps its indicator as long. */
+        val LOADING_DURATION = 2.seconds
+    }
+}

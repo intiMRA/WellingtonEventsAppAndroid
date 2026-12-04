@@ -1,0 +1,68 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    # Same build as CI (about 3 min warm locally) plus signing and the upload; see ci.yml.
+    timeout-minutes: 30
+    env:
+      WELLY_RELEASE_KEYSTORE_BASE64: ${{ secrets.WELLY_RELEASE_KEYSTORE_BASE64 }}
+      ORG_GRADLE_PROJECT_wellyReleaseStorePassword: ${{ secrets.WELLY_RELEASE_STORE_PASSWORD }}
+      ORG_GRADLE_PROJECT_wellyReleaseKeyAlias: ${{ secrets.WELLY_RELEASE_KEY_ALIAS }}
+      ORG_GRADLE_PROJECT_wellyReleaseKeyPassword: ${{ secrets.WELLY_RELEASE_KEY_PASSWORD }}
+      ORG_GRADLE_PROJECT_categoryReportUrl: ${{ secrets.CATEGORY_REPORT_URL }}
+      ORG_GRADLE_PROJECT_categoryReportToken: ${{ secrets.CATEGORY_REPORT_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the tag matches versionName
+        id: version
+        run: |
+          version=$(sed -n 's/^ *versionName = "\(.*\)"$/\1/p' app/build.gradle.kts)
+          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match versionName $version (expected v$version)"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the signing keystore
+        run: |
+          for name in WELLY_RELEASE_KEYSTORE_BASE64 ORG_GRADLE_PROJECT_wellyReleaseStorePassword \
+              ORG_GRADLE_PROJECT_wellyReleaseKeyAlias ORG_GRADLE_PROJECT_wellyReleaseKeyPassword; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing signing secret behind $name"
+              exit 1
+            fi
+          done
+          echo "$WELLY_RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/welly-release.jks"
+          echo "ORG_GRADLE_PROJECT_wellyReleaseStoreFile=$RUNNER_TEMP/welly-release.jks" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build, test and lint
+        run: ./gradlew --quiet assembleRelease testDebugUnitTest lint
+
+      - name: Check the APK is release-signed
+        run: |
+          build_tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$build_tools/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk \
+            | grep "CN=What's on Welly"
+
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APK: welly-${{ steps.version.outputs.version }}.apk
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk "$APK"
+          gh release create "$GITHUB_REF_NAME" "$APK" --title "$GITHUB_REF_NAME" --generate-notes
