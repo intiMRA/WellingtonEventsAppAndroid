@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.tooling.preview.Preview
 import nz.wellingtonevents.app.R
 import nz.wellingtonevents.app.designsystem.Spacing
@@ -37,6 +38,7 @@ fun DistanceFilterSheet(
 ) {
     var selected by rememberSaveable { mutableDoubleStateOf(distanceKm) }
     FilterSheet(
+        title = stringResource(R.string.distance),
         onDismiss = onDismiss,
         onApply = { onApply(selected) },
         modifier = modifier,
@@ -67,11 +69,15 @@ private fun DistanceFilterContent(
     )
     Column {
         val sliderLabel = stringResource(R.string.distance)
+        val sliderValue = stringResource(R.string.quick_distance_km, distanceKm.toInt())
         Slider(
             value = distanceKm.toFloat(),
             onValueChange = { onDistanceChange(it.toDouble()) },
             valueRange = DISTANCE_RANGE_KM,
-            modifier = Modifier.semantics { contentDescription = sliderLabel },
+            modifier = Modifier.semantics {
+                contentDescription = sliderLabel
+                stateDescription = sliderValue
+            },
         )
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(stringResource(R.string.s_1km), style = MaterialTheme.typography.labelMedium)

@@ -11,7 +11,7 @@ import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 
-/** The date formats the iOS app uses (`Date+Formatting.swift`). Device time zone, device locale. */
+/** The feed's and the cache's date formats, as on iOS (`Date+Formatting.swift`). Dates the app formats for display use [DisplayDateFormats]; a card shows the feed's own display date. */
 object DateFormats {
     /** Feed dates: `yyyy-MM-dd-HH:mm`. */
     val feed: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd-HH:mm", Locale.ROOT)
@@ -19,29 +19,9 @@ object DateFormats {
     /** Cache dates: `dd-MM-yyyy`. */
     val cacheDay: DateTimeFormatter = DateTimeFormatter.ofPattern("dd-MM-yyyy", Locale.ROOT)
 
-    /** A short display date: `EEE dd MMM`, e.g. "Sat 14 Mar", in [locale]. */
+    /** The feed's display-date format: `EEE dd MMM`, e.g. "Sat 14 Mar", in [locale]. */
     fun shortDisplay(locale: Locale = Locale.getDefault()): DateTimeFormatter =
         DateTimeFormatter.ofPattern("EEE dd MMM", locale)
-
-    /** A chip date: `dd MMMM`, e.g. "05 December", in [locale]. */
-    fun dayMonth(locale: Locale = Locale.getDefault()): DateTimeFormatter = DateTimeFormatter.ofPattern("dd MMMM", locale)
-
-    /** The Dates sheet's date: `dd MMM yyyy`, e.g. "05 Dec 2026", in [locale]. */
-    fun dayMonthYear(locale: Locale = Locale.getDefault()): DateTimeFormatter =
-        DateTimeFormatter.ofPattern("dd MMM yyyy", locale)
-
-    /** The details date with a time: `EEE dd MMM h:mm a`, e.g. "Fri 05 Dec 7:30 PM", in [locale]. */
-    fun shortDisplayWithTime(locale: Locale = Locale.getDefault()): DateTimeFormatter =
-        DateTimeFormatter.ofPattern("EEE dd MMM h:mm a", locale)
-
-    /** The date picker's month heading: `MMM`, e.g. "Dec", in [locale]. */
-    fun month(locale: Locale = Locale.getDefault()): DateTimeFormatter = DateTimeFormatter.ofPattern("MMM", locale)
-
-    /** The date picker's day: `dd`, e.g. "05". */
-    val day: DateTimeFormatter = DateTimeFormatter.ofPattern("dd", Locale.ROOT)
-
-    /** The date picker's time: `h:mm a`, e.g. "7:30 PM", in [locale]. */
-    fun time(locale: Locale = Locale.getDefault()): DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a", locale)
 }
 
 /** The feed marks an event with no start time as 01:01 (iOS `displayAsAllDay`). */

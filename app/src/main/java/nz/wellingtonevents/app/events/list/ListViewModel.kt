@@ -1,8 +1,10 @@
 package nz.wellingtonevents.app.events.list
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -23,6 +25,7 @@ import nz.wellingtonevents.app.filters.FilterChipModel
 import nz.wellingtonevents.app.filters.FilterId
 import nz.wellingtonevents.app.filters.MultipleDatesFilter
 import nz.wellingtonevents.app.filters.OneOfFilter
+import nz.wellingtonevents.app.filters.SEARCH_TEXT_KEY
 import nz.wellingtonevents.app.filters.optionsChip
 import nz.wellingtonevents.app.filters.QuickDateType
 import nz.wellingtonevents.app.filters.SourcesFilter
@@ -49,7 +52,7 @@ import java.time.Clock
 import java.time.LocalDate
 import java.time.LocalDateTime
 import kotlin.time.Duration
-import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Duration.Companion.milliseconds
 
 /** What the events list presents on top of itself (iOS `ListViewModel.Destination`). */
 sealed interface ListDestination {
@@ -75,8 +78,10 @@ sealed interface ListDestination {
 data class ListUiState(
     /** The first load: the brand fountain replaces the list. */
     val isLoading: Boolean = true,
-    /** A pull to refresh: the list stays, under the refresh indicator. */
+    /** A pull to refresh or a resume refetch: the list stays, under the refresh indicator. */
     val isRefreshing: Boolean = false,
+    /** The feed couldn't be fetched and there is nothing to show. */
+    val loadFailed: Boolean = false,
     val events: List<EventInfo> = emptyList(),
     val searchText: String = "",
     val selectedFilters: List<EventFilter> = emptyList(),
@@ -85,24 +90,21 @@ data class ListUiState(
     /** Increments each time the filters are applied; the list scrolls to the top when it changes. */
     val scrollToTopRequests: Int = 0,
 ) {
-    /** Loading or refreshing: the search, chips and favourites toggle are disabled, as on iOS. */
-    val isBusy: Boolean get() = isLoading || isRefreshing
-
     val isFavouritesFilterOn: Boolean get() = selectedFilters.any { it.id == FilterId.Favorited }
 
     fun isSelected(id: FilterId): Boolean = selectedFilters.any { it.id == id }
 
-    /** The chip row, in iOS order. Distance shows only with location permission. */
-    fun chips(isLocationAuthorised: Boolean): List<FilterChipModel<FilterId>> = buildList {
+    /** The chip row, in iOS order. */
+    val chips: List<FilterChipModel<FilterId>> get() = buildList {
         add(selectedFilters.datesChip())
         if (FilterId.EventType in displayFilters) {
             val labels = selectedFilters.selectedFilter<EventTypesFilter>()?.labels
-            add(optionsChip(FilterId.EventType, R.string.event_types, R.string.chip_event_type_value, R.string.chip_event_types_selected, labels))
+            add(optionsChip(FilterId.EventType, R.string.event_types, labels))
         }
-        if (isLocationAuthorised) add(selectedFilters.distanceChip())
+        add(selectedFilters.distanceChip())
         if (FilterId.Source in displayFilters) {
             val sources = selectedFilters.selectedFilter<SourcesFilter>()?.sources
-            add(optionsChip(FilterId.Source, R.string.sources, R.string.chip_source_value, R.string.chip_sources_selected, sources))
+            add(optionsChip(FilterId.Source, R.string.sources, sources))
         }
         add(FilterChipModel(FilterId.OneOf, ChipTitle.Plain(R.string.happening_once), isSelected(FilterId.OneOf), hasOptions = false))
         add(
@@ -135,12 +137,13 @@ class ListViewModel(
     private val locationProvider: LocationProvider,
     private val distanceCalculator: DistanceCalculator,
     private val clock: Clock,
-    private val loadingDuration: Duration = LOADING_DURATION,
+    private val minimumLoadingDuration: Duration = MINIMUM_LOADING_DURATION,
+    private val savedStateHandle: SavedStateHandle = SavedStateHandle(),
 ) : ViewModel() {
-    private val _uiState = MutableStateFlow(ListUiState())
+    private val _uiState = MutableStateFlow(ListUiState(searchText = savedStateHandle[SEARCH_TEXT_KEY] ?: ""))
     val uiState: StateFlow<ListUiState> = _uiState.asStateFlow()
 
-    private val searchText = MutableStateFlow("")
+    private val searchText = MutableStateFlow(_uiState.value.searchText)
     private var allEvents: List<EventInfo> = emptyList()
     private var feedFilters: Filters? = null
     private var fetchJob: Job? = null
@@ -156,17 +159,27 @@ class ListViewModel(
     /** Fetches the feed (today's cache when there is one) behind the loading screen. */
     fun setup() = launchFetch(isRefresh = false)
 
-    /** Pull to refresh: the same fetch as [setup], shown with the refresh indicator. */
+    /** Pull to refresh: the same fetch as [setup], shown with the refresh indicator only. */
     fun refresh() = launchFetch(isRefresh = true)
 
-    /** When the app comes back, refetches only if the cache isn't from today. */
+    /**
+     * When the app comes back, refetches only if the cache isn't from today, as a refresh when a list is already
+     * loaded; an unreadable cache date keeps the list.
+     */
     fun appBecameActive() {
         viewModelScope.launch {
-            if (fetchJob?.isActive != true && !repository.canFetchFromCache()) setup()
+            if (fetchJob?.isActive == true) return@launch
+            val isCacheFromToday = try {
+                repository.canFetchFromCache()
+            } catch (_: EventsRepositoryError) {
+                return@launch
+            }
+            if (!isCacheFromToday) launchFetch(isRefresh = allEvents.isNotEmpty())
         }
     }
 
     fun onSearchTextChanged(text: String) {
+        savedStateHandle[SEARCH_TEXT_KEY] = text
         _uiState.update { it.copy(searchText = text) }
         searchText.value = text
     }
@@ -214,6 +227,8 @@ class ListViewModel(
 
     /** The user declined the calendar permissions. */
     fun calendarAccessDenied() = showErrorAlert(AlertMessage.CalendarDenied)
+
+    fun locationAccessDenied() = showErrorAlert(AlertMessage.LocationDenied)
 
     /** A date was picked for [event] in the multiple-dates picker. */
     fun didPickCalendarDate(event: EventInfo, date: LocalDateTime) {
@@ -269,26 +284,30 @@ class ListViewModel(
         fetchJob = viewModelScope.launch { fetchEvents(isRefresh) }
     }
 
-    private suspend fun fetchEvents(isRefresh: Boolean) {
-        distanceJob?.cancel()
-        _uiState.update {
-            if (isRefresh) {
-                it.copy(selectedFilters = emptyList(), isRefreshing = true)
-            } else {
-                it.copy(selectedFilters = emptyList(), isLoading = true)
-            }
-        }
+    /**
+     * The selected filters stay on and are applied to the fetched events. A failed fetch keeps the events shown
+     * and offers a retry, or marks the load as failed when there are none.
+     */
+    private suspend fun fetchEvents(isRefresh: Boolean) = coroutineScope {
+        _uiState.update { if (isRefresh) it.copy(isRefreshing = true) else it.copy(isLoading = true) }
+        val minimumLoading = if (isRefresh) null else launch { delay(minimumLoadingDuration) }
         try {
             val response = repository.fetchEvents()
             allEvents = response.events.upcomingSorted()
             feedFilters = response.filters
             val feedFilters = if (response.filters != null) setOf(FilterId.EventType, FilterId.Source) else emptySet()
-            _uiState.update { it.copy(events = allEvents, displayFilters = it.displayFilters + feedFilters) }
+            _uiState.update {
+                it.copy(
+                    events = allEvents.applying(it.selectedFilters),
+                    displayFilters = it.displayFilters + feedFilters,
+                    loadFailed = false,
+                )
+            }
         } catch (_: EventsRepositoryError) {
-            // As on iOS, a failed fetch keeps the events already shown; on first launch "No events found".
+            if (allEvents.isEmpty()) _uiState.update { it.copy(loadFailed = true) } else showRefreshFailed()
         }
-        actionsManager.setUp(_uiState.value.events)
-        delay(loadingDuration)
+        actionsManager.setUp(allEvents)
+        minimumLoading?.join()
         _uiState.update { it.copy(isLoading = false, isRefreshing = false) }
     }
 
@@ -334,12 +353,17 @@ class ListViewModel(
         }
     }
 
+    /** Offers a retry, unless a sheet or another message is up: a background refetch must not close it. */
+    private fun showRefreshFailed() {
+        _uiState.update { if (it.route == null) it.copy(route = ListDestination.Alert(AlertMessage.RefreshFailed)) else it }
+    }
+
     private fun showErrorAlert(alert: AlertMessage) = showAlert(alert)
 
     private fun showAlert(alert: AlertMessage) = route(ListDestination.Alert(alert))
 
     companion object {
-        /** iOS keeps the loading screen for the fetch plus 2 s; a refresh keeps its indicator as long. */
-        val LOADING_DURATION = 2.seconds
+        /** The first-load screen stays at least this long, so a fetch from the cache doesn't flash it. */
+        val MINIMUM_LOADING_DURATION = 500.milliseconds
     }
 }

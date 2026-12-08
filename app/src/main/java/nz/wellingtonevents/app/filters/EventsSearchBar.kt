@@ -1,5 +1,7 @@
 package nz.wellingtonevents.app.filters
 
+import androidx.activity.compose.BackHandler
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -26,7 +28,7 @@ import nz.wellingtonevents.app.designsystem.WellingtonEventsTheme
 
 /**
  * The events search field: a Material search bar that filters the list in place. While focused the
- * leading search icon becomes a back arrow that leaves the field; X clears the text.
+ * leading search icon becomes a back arrow that leaves the field, as system back does; X clears the text.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -35,9 +37,11 @@ fun EventsSearchBar(
     onQueryChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    @StringRes placeholder: Int = R.string.search_for_events_in_welly,
 ) {
     val focusManager = LocalFocusManager.current
     var isFocused by remember { mutableStateOf(false) }
+    BackHandler(enabled = isFocused) { focusManager.clearFocus() }
     DockedSearchBar(
         inputField = {
             SearchBarDefaults.InputField(
@@ -48,7 +52,7 @@ fun EventsSearchBar(
                 onExpandedChange = {},
                 modifier = Modifier.onFocusChanged { isFocused = it.isFocused },
                 enabled = enabled,
-                placeholder = { Text(stringResource(R.string.search_for_events_in_welly)) },
+                placeholder = { Text(stringResource(placeholder)) },
                 leadingIcon = {
                     if (isFocused) {
                         IconButton(onClick = { focusManager.clearFocus() }) {

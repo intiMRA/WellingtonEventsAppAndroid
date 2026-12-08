@@ -1,8 +1,10 @@
 package nz.wellingtonevents.app.burger.list
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -28,6 +30,7 @@ import nz.wellingtonevents.app.filters.DietaryRestrictionsFilter
 import nz.wellingtonevents.app.filters.FilterChipModel
 import nz.wellingtonevents.app.filters.PriceFilter
 import nz.wellingtonevents.app.filters.ProteinFilter
+import nz.wellingtonevents.app.filters.SEARCH_TEXT_KEY
 import nz.wellingtonevents.app.filters.SidesFilter
 import nz.wellingtonevents.app.filters.applying
 import nz.wellingtonevents.app.filters.debouncedSearch
@@ -40,7 +43,7 @@ import nz.wellingtonevents.app.filters.withSearch
 import nz.wellingtonevents.app.location.DistanceCalculator
 import nz.wellingtonevents.app.location.LocationProvider
 import kotlin.time.Duration
-import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Duration.Companion.milliseconds
 
 /** What the burger list presents on top of itself (iOS `BurgerListViewModel.Destination`). */
 sealed interface BurgerListDestination {
@@ -64,6 +67,8 @@ data class BurgerListUiState(
     val isLoading: Boolean = true,
     /** A pull to refresh: the list stays, under the refresh indicator. */
     val isRefreshing: Boolean = false,
+    /** The burgers couldn't be fetched and there is nothing to show. */
+    val loadFailed: Boolean = false,
     val burgers: List<BurgerModel> = emptyList(),
     val searchText: String = "",
     val selectedFilters: List<BurgerFilter> = emptyList(),
@@ -71,21 +76,16 @@ data class BurgerListUiState(
     /** Increments each time the filters are applied; the list scrolls to the top when it changes. */
     val scrollToTopRequests: Int = 0,
 ) {
-    /** Loading or refreshing: the search, chips and favourites toggle are disabled, as on iOS. */
-    val isBusy: Boolean get() = isLoading || isRefreshing
-
     val isFavouritesFilterOn: Boolean get() = isSelected(BurgerFilterId.Favorited)
 
     fun isSelected(id: BurgerFilterId): Boolean = selectedFilters.any { it.id == id }
 
-    /** The chip row, in iOS order. Distance shows only with location permission. */
-    fun chips(isLocationAuthorised: Boolean): List<FilterChipModel<BurgerFilterId>> = buildList {
+    /** The chip row, in iOS order. */
+    val chips: List<FilterChipModel<BurgerFilterId>> get() = buildList {
         add(
             optionsChip(
                 BurgerFilterId.DietaryRestrictions,
                 R.string.restrictions,
-                R.string.chip_restriction_value,
-                R.string.chip_restrictions_selected,
                 selectedFilters.selectedFilter<DietaryRestrictionsFilter>()?.restrictions,
             ),
         )
@@ -93,14 +93,10 @@ data class BurgerListUiState(
             optionsChip(
                 BurgerFilterId.Protein,
                 R.string.proteins,
-                R.string.chip_protein_value,
-                R.string.chip_proteins_selected,
                 selectedFilters.selectedFilter<ProteinFilter>()?.proteins,
             ),
         )
-        if (isLocationAuthorised) {
-            add(distanceChip(BurgerFilterId.Distance, selectedFilters.selectedFilter<BurgerDistanceFilter>()?.distanceKm))
-        }
+        add(distanceChip(BurgerFilterId.Distance, selectedFilters.selectedFilter<BurgerDistanceFilter>()?.distanceKm))
         val maxPrice = selectedFilters.selectedFilter<PriceFilter>()?.maxPrice
         val priceTitle = maxPrice?.let { ChipTitle.MaxPrice(it) } ?: ChipTitle.Plain(R.string.price)
         add(FilterChipModel(BurgerFilterId.Price, priceTitle, isSelected = maxPrice != null, hasOptions = true))
@@ -108,8 +104,6 @@ data class BurgerListUiState(
             optionsChip(
                 BurgerFilterId.BeerMatches,
                 R.string.beers,
-                R.string.chip_beer_value,
-                R.string.chip_beers_selected,
                 selectedFilters.selectedFilter<BeerMatchesFilter>()?.beerMatches,
             ),
         )
@@ -130,12 +124,13 @@ class BurgerListViewModel(
     private val actionsManager: BurgerActionsManager,
     private val locationProvider: LocationProvider,
     private val distanceCalculator: DistanceCalculator,
-    private val loadingDuration: Duration = LOADING_DURATION,
+    private val minimumLoadingDuration: Duration = MINIMUM_LOADING_DURATION,
+    private val savedStateHandle: SavedStateHandle = SavedStateHandle(),
 ) : ViewModel() {
-    private val _uiState = MutableStateFlow(BurgerListUiState())
+    private val _uiState = MutableStateFlow(BurgerListUiState(searchText = savedStateHandle[SEARCH_TEXT_KEY] ?: ""))
     val uiState: StateFlow<BurgerListUiState> = _uiState.asStateFlow()
 
-    private val searchText = MutableStateFlow("")
+    private val searchText = MutableStateFlow(_uiState.value.searchText)
     private var allBurgers: List<BurgerModel> = emptyList()
     private var feedFilters: BurgerFilters? = null
     private var fetchJob: Job? = null
@@ -151,7 +146,11 @@ class BurgerListViewModel(
     /** Pull to refresh: the same fetch as the first load, shown with the refresh indicator. */
     fun refresh() = launchFetch(isRefresh = true)
 
+    /** Tries the first load again after it failed. */
+    fun retry() = launchFetch(isRefresh = false)
+
     fun onSearchTextChanged(text: String) {
+        savedStateHandle[SEARCH_TEXT_KEY] = text
         _uiState.update { it.copy(searchText = text) }
         searchText.value = text
     }
@@ -227,6 +226,8 @@ class BurgerListViewModel(
 
     fun calendarLaunchFailed() = showAlert(AlertMessage.EditCalendarFailed)
 
+    fun locationAccessDenied() = showAlert(AlertMessage.LocationDenied)
+
     /** Back from the calendar app: searches again and shows what changed. */
     fun onCalendarEditorClosed() {
         val edit = (_uiState.value.route as? BurgerListDestination.EditCalendar)?.edit ?: return
@@ -249,23 +250,24 @@ class BurgerListViewModel(
         fetchJob = viewModelScope.launch { fetchBurgers(isRefresh) }
     }
 
-    /** iOS `fetchBurgers`: clears the filters; a failed fetch shows no burgers and no message. */
-    private suspend fun fetchBurgers(isRefresh: Boolean) {
-        distanceJob?.cancel()
-        _uiState.update {
-            if (isRefresh) it.copy(selectedFilters = emptyList(), isRefreshing = true) else it.copy(selectedFilters = emptyList(), isLoading = true)
-        }
-        val response = try {
-            repository.fetchBurgers()
+    /**
+     * The selected filters stay on and are applied to the fetched burgers. A failed fetch keeps the burgers
+     * shown and offers a retry, or marks the load as failed when there are none.
+     */
+    private suspend fun fetchBurgers(isRefresh: Boolean) = coroutineScope {
+        _uiState.update { if (isRefresh) it.copy(isRefreshing = true) else it.copy(isLoading = true) }
+        val minimumLoading = if (isRefresh) null else launch { delay(minimumLoadingDuration) }
+        try {
+            val response = repository.fetchBurgers()
+            allBurgers = response.burgers
+            feedFilters = response.filters
+            _uiState.update { it.copy(burgers = allBurgers.applying(it.selectedFilters), loadFailed = false) }
         } catch (_: BurgerRepositoryError) {
-            null
+            if (allBurgers.isEmpty()) _uiState.update { it.copy(loadFailed = true) } else showRefreshFailed()
         }
-        allBurgers = response?.burgers.orEmpty()
-        feedFilters = response?.filters
-        _uiState.update { it.copy(burgers = allBurgers) }
         actionsManager.loadFavourites()
         actionsManager.refreshCalendar(allBurgers)
-        delay(loadingDuration)
+        minimumLoading?.join()
         _uiState.update { it.copy(isLoading = false, isRefreshing = false) }
     }
 
@@ -314,12 +316,17 @@ class BurgerListViewModel(
 
     private fun showAlert(message: AlertMessage) = route(BurgerListDestination.Alert(message))
 
+    /** Offers a retry, unless a sheet or another message is up: a background refetch must not close it. */
+    private fun showRefreshFailed() {
+        _uiState.update { if (it.route == null) it.copy(route = BurgerListDestination.Alert(AlertMessage.RefreshFailed)) else it }
+    }
+
     private fun route(destination: BurgerListDestination) {
         _uiState.update { it.copy(route = destination) }
     }
 
     companion object {
-        /** iOS keeps the loading screen for the fetch plus 2 s; a refresh keeps its indicator as long. */
-        val LOADING_DURATION = 2.seconds
+        /** The first-load screen stays at least this long, so a fetch from the cache doesn't flash it. */
+        val MINIMUM_LOADING_DURATION = 500.milliseconds
     }
 }

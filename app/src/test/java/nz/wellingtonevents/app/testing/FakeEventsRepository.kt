@@ -15,6 +15,7 @@ class FakeEventsRepository(
 ) : EventsRepository {
     var fetchFails = false
     var cacheIsToday = false
+    var cacheCheckError: EventsRepositoryError? = null
     var fetchCount = 0
         private set
     var failFavouriteCalls = false
@@ -24,8 +25,12 @@ class FakeEventsRepository(
     val deletedFavouriteIds = mutableListOf<List<String>>()
     val deletedCalendarIds = mutableListOf<List<String>>()
 
+    /** When set, [fetchEvents] waits for it to complete, so a test can see the fetch in flight. */
+    var fetchGate: CompletableDeferred<Unit>? = null
+
     override suspend fun fetchEvents(): EventsResponse {
         fetchCount++
+        fetchGate?.await()
         if (fetchFails) throw EventsRepositoryError.FailedToFetchResponse(IOException("offline"))
         return response
     }
@@ -75,5 +80,8 @@ class FakeEventsRepository(
         calendar.removeAll { it.id in eventIds }
     }
 
-    override suspend fun canFetchFromCache(): Boolean = cacheIsToday
+    override suspend fun canFetchFromCache(): Boolean {
+        cacheCheckError?.let { throw it }
+        return cacheIsToday
+    }
 }

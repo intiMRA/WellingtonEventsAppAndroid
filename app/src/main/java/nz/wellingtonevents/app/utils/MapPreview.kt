@@ -2,10 +2,8 @@ package nz.wellingtonevents.app.utils
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,14 +12,12 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.window.core.layout.WindowSizeClass
@@ -122,18 +118,7 @@ private fun StillMap(location: Location, zoom: Double, onTapped: () -> Unit) {
 
 @Composable
 private fun AddressRow(venue: String) {
-    Row(
-        modifier = Modifier.padding(Spacing.medium),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.extraSmall),
-    ) {
-        Text(
-            text = stringResource(R.string.address),
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(text = venue, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
-    }
+    LabelledValue(label = stringResource(R.string.address), value = venue, modifier = Modifier.padding(Spacing.medium))
 }
 
 private const val PIN_LAYER_ID = "pin"

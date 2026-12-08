@@ -1,5 +1,9 @@
 package nz.wellingtonevents.app.network
 
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import nz.wellingtonevents.app.network.EventsJsonFixture.FUTURE_DATE
 import nz.wellingtonevents.app.network.EventsJsonFixture.LATER_FUTURE_DATE
 import nz.wellingtonevents.app.network.EventsJsonFixture.PAST_DATE
@@ -84,6 +88,22 @@ class EventDecoderTest {
     @Test
     fun missingLabelsGiveEmptyLabels() {
         assertEquals(emptyList<String>(), decodeEvent(response(event(labels = null))).labels)
+    }
+
+    @Test
+    fun nullLabelsGiveEmptyLabels() {
+        val event = JsonObject(event(labels = null) + ("labels" to JsonNull))
+
+        assertEquals(emptyList<String>(), decodeEvent(response(event)).labels)
+    }
+
+    @Test
+    fun wronglyTypedLabelsGiveEmptyLabels() {
+        val text = JsonObject(event(labels = null) + ("labels" to JsonPrimitive("Music")))
+        val numbers = JsonObject(event(labels = null) + ("labels" to JsonArray(listOf(JsonPrimitive(1)))))
+
+        assertEquals(emptyList<String>(), decodeEvent(response(text)).labels)
+        assertEquals(emptyList<String>(), decodeEvent(response(numbers)).labels)
     }
 
     @Test

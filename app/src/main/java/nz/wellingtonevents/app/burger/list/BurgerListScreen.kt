@@ -11,10 +11,8 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
@@ -22,7 +20,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import nz.wellingtonevents.app.R
 import nz.wellingtonevents.app.actions.LocalBurgerActionsManager
+import nz.wellingtonevents.app.alerts.AlertSnackbarEffect
 import nz.wellingtonevents.app.burger.BurgerModel
 import nz.wellingtonevents.app.calendar.LaunchCalendarEditor
 import nz.wellingtonevents.app.calendar.rememberCalendarAccess
@@ -35,9 +35,12 @@ import nz.wellingtonevents.app.filters.EventsSearchBar
 import nz.wellingtonevents.app.filters.FilterChipRow
 import nz.wellingtonevents.app.filters.FilterOptionsSheet
 import nz.wellingtonevents.app.filters.PriceFilterSheet
-import nz.wellingtonevents.app.location.rememberHasLocationPermission
+import nz.wellingtonevents.app.location.LocationReason
+import nz.wellingtonevents.app.location.rememberLocationAccess
 import nz.wellingtonevents.app.utils.AdaptiveCardList
+import nz.wellingtonevents.app.utils.EmptyListView
 import nz.wellingtonevents.app.utils.FavouritesFilterToggle
+import nz.wellingtonevents.app.utils.LoadFailedView
 import nz.wellingtonevents.app.utils.LoadingView
 import nz.wellingtonevents.app.utils.WellingtonTopBar
 import nz.wellingtonevents.app.utils.shareUrl
@@ -72,21 +75,27 @@ fun BurgerListRoute(
         viewModel.onCalendarEditorClosed()
         onPauseOrDispose {}
     }
+    val locationAccess = rememberLocationAccess(
+        onGranted = { viewModel.onChipTapped(BurgerFilterId.Distance) },
+        onDeniedForGood = viewModel::locationAccessDenied,
+    )
     BurgerListScreen(
         state = state,
         favouriteIds = favouriteIds,
         calendarIds = calendarIds,
-        isLocationAuthorised = rememberHasLocationPermission(),
         actions = BurgerListActions(
             onBurgerTapped = onBurgerTapped,
             onCalendarTapped = { calendarAccess.request(it.id) },
             onSearchTextChanged = viewModel::onSearchTextChanged,
-            onChipTapped = viewModel::onChipTapped,
+            onChipTapped = { id ->
+                if (id == BurgerFilterId.Distance) locationAccess.request(LocationReason.DistanceFilter) else viewModel.onChipTapped(id)
+            },
             onClearFilter = { viewModel.clearFilters(listOf(it)) },
             onFavouritesFilterTapped = viewModel::didTapFavouritesFilter,
             onFavouriteTapped = viewModel::onFavouriteTapped,
             onShareTapped = context::shareUrl,
             onRefresh = viewModel::refresh,
+            onRetry = viewModel::retry,
             onFilterValuesSelected = viewModel::didSelectFilterValues,
             onDistanceSelected = viewModel::didSelectDistance,
             onPriceSelected = viewModel::didSelectPrice,
@@ -105,8 +114,10 @@ data class BurgerListActions(
     val onClearFilter: (BurgerFilterId) -> Unit,
     val onFavouritesFilterTapped: () -> Unit,
     val onFavouriteTapped: (BurgerModel) -> Unit,
-    val onShareTapped: (String) -> Unit,
+    val onShareTapped: (url: String, title: String) -> Unit,
     val onRefresh: () -> Unit,
+    /** Try the first load again after it failed. */
+    val onRetry: () -> Unit,
     val onFilterValuesSelected: (List<String>, BurgerFilterId) -> Unit,
     val onDistanceSelected: (Double) -> Unit,
     val onPriceSelected: (Double) -> Unit,
@@ -124,29 +135,26 @@ fun BurgerListScreen(
     state: BurgerListUiState,
     favouriteIds: Set<String>,
     calendarIds: Set<String>,
-    isLocationAuthorised: Boolean,
     actions: BurgerListActions,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
-    val message = (state.route as? BurgerListDestination.Alert)?.message?.let { stringResource(it.message) }
-    val onRouteFinished by rememberUpdatedState(actions.onRouteFinished)
-    LaunchedEffect(message) {
-        if (message != null) {
-            snackbarHostState.showSnackbar(message)
-            onRouteFinished()
-        }
-    }
+    AlertSnackbarEffect(
+        alert = (state.route as? BurgerListDestination.Alert)?.message,
+        snackbarHostState = snackbarHostState,
+        onFinished = actions.onRouteFinished,
+        onRetry = actions.onRefresh,
+    )
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            WellingtonTopBar(onBack = onBack, scrollBehavior = scrollBehavior) {
+            WellingtonTopBar(onBack = onBack, title = stringResource(R.string.burger_wellington), scrollBehavior = scrollBehavior) {
                 FavouritesFilterToggle(
                     isFavouritesFilterOn = state.isFavouritesFilterOn,
                     onFavouritesFilterTapped = actions.onFavouritesFilterTapped,
-                    enabled = !state.isBusy,
+                    enabled = !state.isLoading,
                 )
             }
         },
@@ -161,19 +169,28 @@ fun BurgerListScreen(
             EventsSearchBar(
                 query = state.searchText,
                 onQueryChange = actions.onSearchTextChanged,
-                enabled = !state.isBusy,
+                enabled = !state.isLoading,
+                placeholder = R.string.search_burgers,
                 modifier = Modifier.padding(horizontal = Spacing.large),
             )
             FilterChipRow(
-                chips = state.chips(isLocationAuthorised),
+                chips = state.chips,
                 onChipTapped = actions.onChipTapped,
                 onClearTapped = actions.onClearFilter,
-                enabled = !state.isBusy,
+                enabled = !state.isLoading,
             )
             if (state.isLoading) {
                 LoadingView(Modifier.weight(1f))
             } else {
                 PullToRefreshBox(isRefreshing = state.isRefreshing, onRefresh = actions.onRefresh, modifier = Modifier.weight(1f)) {
+                    if (state.loadFailed) {
+                        LoadFailedView(onRetry = actions.onRetry)
+                        return@PullToRefreshBox
+                    }
+                    if (state.burgers.isEmpty()) {
+                        EmptyListView(text = stringResource(R.string.no_burgers_found))
+                        return@PullToRefreshBox
+                    }
                     AdaptiveCardList(items = state.burgers, key = { it.id }, scrollToTopRequests = state.scrollToTopRequests) { burger ->
                         BurgerCard(
                             burger = burger,
@@ -182,7 +199,7 @@ fun BurgerListScreen(
                             onCardTapped = { actions.onBurgerTapped(burger) },
                             onFavouriteTapped = { actions.onFavouriteTapped(burger) },
                             onCalendarTapped = { actions.onCalendarTapped(burger) },
-                            onShareTapped = actions.onShareTapped,
+                            onShareTapped = { actions.onShareTapped(it, burger.name) },
                         )
                     }
                 }
@@ -196,6 +213,13 @@ fun BurgerListScreen(
 private fun SheetFor(route: BurgerListDestination?, actions: BurgerListActions) {
     when (route) {
         is BurgerListDestination.FilterOptions -> FilterOptionsSheet(
+            title = stringResource(
+                when (route.id) {
+                    BurgerFilterId.Protein -> R.string.proteins
+                    BurgerFilterId.BeerMatches -> R.string.beers
+                    else -> R.string.restrictions
+                },
+            ),
             options = route.options,
             initiallySelected = route.selected,
             onApply = { actions.onFilterValuesSelected(it, route.id) },
@@ -226,8 +250,7 @@ private fun BurgerListScreenPreview() {
             state = BurgerListUiState(isLoading = false),
             favouriteIds = emptySet(),
             calendarIds = emptySet(),
-            isLocationAuthorised = true,
-            actions = BurgerListActions({}, {}, {}, {}, {}, {}, {}, {}, {}, { _, _ -> }, {}, {}, {}),
+            actions = BurgerListActions({}, {}, {}, {}, {}, {}, {}, { _, _ -> }, {}, {}, { _, _ -> }, {}, {}, {}),
             onBack = {},
         )
     }

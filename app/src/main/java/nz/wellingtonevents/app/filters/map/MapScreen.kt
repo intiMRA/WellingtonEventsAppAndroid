@@ -38,6 +38,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.window.core.layout.WindowSizeClass
 import kotlinx.coroutines.launch
@@ -46,6 +47,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import nz.wellingtonevents.app.R
 import nz.wellingtonevents.app.actions.LocalActionsManager
+import nz.wellingtonevents.app.alerts.AlertSnackbarEffect
 import nz.wellingtonevents.app.calendar.DatePickerSheet
 import nz.wellingtonevents.app.calendar.rememberCalendarAccess
 import nz.wellingtonevents.app.cards.EventsCard
@@ -58,7 +60,9 @@ import nz.wellingtonevents.app.filters.EventsSearchBar
 import nz.wellingtonevents.app.filters.FilterChipRow
 import nz.wellingtonevents.app.filters.FilterId
 import nz.wellingtonevents.app.filters.QuickDateType
+import nz.wellingtonevents.app.location.LocationReason
 import nz.wellingtonevents.app.location.rememberHasLocationPermission
+import nz.wellingtonevents.app.location.rememberLocationAccess
 import nz.wellingtonevents.app.network.EventInfo
 import nz.wellingtonevents.app.utils.OPEN_FREE_MAP_FONT
 import nz.wellingtonevents.app.utils.OPEN_FREE_MAP_STYLE
@@ -73,8 +77,8 @@ import org.maplibre.compose.expressions.dsl.condition
 import org.maplibre.compose.expressions.dsl.const
 import org.maplibre.compose.expressions.dsl.convertToString
 import org.maplibre.compose.expressions.dsl.feature
-import org.maplibre.compose.expressions.dsl.not
 import org.maplibre.compose.expressions.dsl.asBoolean
+import org.maplibre.compose.expressions.dsl.not
 import org.maplibre.compose.expressions.dsl.step
 import org.maplibre.compose.expressions.dsl.switch
 import org.maplibre.compose.expressions.dsl.textOffset
@@ -112,7 +116,14 @@ fun MapRoute(viewModel: MapViewModel, onEventTapped: (EventInfo) -> Unit, modifi
         if (granted) viewModel.onCalendarTapped(event) else viewModel.calendarAccessDenied()
     }
     val context = LocalContext.current
-    LaunchedEffect(viewModel) { viewModel.mapAppeared() }
+    val locationAccess = rememberLocationAccess(
+        onGranted = { reason -> if (reason == LocationReason.DistanceFilter) viewModel.onChipTapped(FilterId.Distance) },
+        onDeniedForGood = viewModel::locationAccessDenied,
+    )
+    LifecycleResumeEffect(viewModel) {
+        viewModel.appBecameActive()
+        onPauseOrDispose {}
+    }
     MapScreen(
         state = state,
         favouriteIds = favouriteIds,
@@ -124,7 +135,11 @@ fun MapRoute(viewModel: MapViewModel, onEventTapped: (EventInfo) -> Unit, modifi
             onCalendarTapped = { calendarAccess.request(it.id) },
             onCalendarDatePicked = viewModel::didPickCalendarDate,
             onSearchTextChanged = viewModel::onSearchTextChanged,
-            onChipTapped = viewModel::onChipTapped,
+            onChipTapped = { id ->
+                if (id == FilterId.Distance) locationAccess.request(LocationReason.DistanceFilter) else viewModel.onChipTapped(id)
+            },
+            onLocationRequested = { locationAccess.request(LocationReason.MyLocation) },
+            onRetry = viewModel::retry,
             onClearFilter = { viewModel.clearFilters(listOf(it)) },
             onFavouritesFilterTapped = viewModel::didTapFavouritesFilter,
             onFavouriteTapped = viewModel::onFavouriteTapped,
@@ -144,10 +159,14 @@ data class MapActions(
     val onCalendarDatePicked: (EventInfo, LocalDateTime) -> Unit,
     val onSearchTextChanged: (String) -> Unit,
     val onChipTapped: (FilterId) -> Unit,
+    /** The recentre button was tapped without location access. */
+    val onLocationRequested: () -> Unit,
+    /** Fetch again after a failed fetch. */
+    val onRetry: () -> Unit,
     val onClearFilter: (FilterId) -> Unit,
     val onFavouritesFilterTapped: () -> Unit,
     val onFavouriteTapped: (EventInfo) -> Unit,
-    val onShareTapped: (String) -> Unit,
+    val onShareTapped: (url: String, title: String) -> Unit,
     val onDatesSelected: (LocalDate, LocalDate, QuickDateType?) -> Unit,
     val onDistanceSelected: (Double) -> Unit,
     /** The snackbar was shown or a sheet was dismissed. */
@@ -169,14 +188,12 @@ fun MapScreen(
     modifier: Modifier = Modifier,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
-    val message = (state.route as? MapDestination.Alert)?.message?.let { stringResource(it.message) }
-    val onRouteFinished by rememberUpdatedState(actions.onRouteFinished)
-    LaunchedEffect(message) {
-        if (message != null) {
-            snackbarHostState.showSnackbar(message)
-            onRouteFinished()
-        }
-    }
+    AlertSnackbarEffect(
+        alert = (state.route as? MapDestination.Alert)?.message,
+        snackbarHostState = snackbarHostState,
+        onFinished = actions.onRouteFinished,
+        onRetry = actions.onRetry,
+    )
     val focusManager = LocalFocusManager.current
     Scaffold(
         modifier = modifier,
@@ -198,6 +215,7 @@ fun MapScreen(
             EventsMap(
                 pins = state.pins,
                 isLocationAuthorised = isLocationAuthorised,
+                onLocationRequested = actions.onLocationRequested,
                 onPinTapped = { pin ->
                     val event = pin.events.singleOrNull()
                     if (event != null) actions.onEventTapped(event) else actions.onGroupPinTapped(pin.id)
@@ -215,7 +233,7 @@ fun MapScreen(
                     modifier = Modifier.padding(horizontal = Spacing.large),
                 )
                 FilterChipRow(
-                    chips = state.chips(isLocationAuthorised),
+                    chips = state.chips,
                     onChipTapped = actions.onChipTapped,
                     onClearTapped = actions.onClearFilter,
                     elevated = true,
@@ -283,7 +301,7 @@ private fun CardsSheet(events: List<EventInfo>, favouriteIds: Set<String>, calen
                     },
                     onFavouriteTapped = { actions.onFavouriteTapped(event) },
                     onCalendarTapped = { actions.onCalendarTapped(event) },
-                    onShareTapped = actions.onShareTapped,
+                    onShareTapped = { actions.onShareTapped(it, event.name) },
                     onReportTapped = null,
                     modifier = Modifier.fillParentMaxWidth(cardWidthFraction),
                 )
@@ -301,6 +319,7 @@ private fun CardsSheet(events: List<EventInfo>, favouriteIds: Set<String>, calen
 private fun EventsMap(
     pins: List<MapPin>,
     isLocationAuthorised: Boolean,
+    onLocationRequested: () -> Unit,
     onPinTapped: (MapPin) -> Unit,
     onMapTouched: () -> Unit,
     modifier: Modifier = Modifier,
@@ -398,7 +417,11 @@ private fun EventsMap(
         val scope = rememberCoroutineScope()
         SmallFloatingActionButton(
             onClick = {
-                scope.launch { mapState.animateCamera(CameraUpdate(center = userPosition ?: WELLINGTON, zoom = zoom)) }
+                if (isLocationAuthorised) {
+                    scope.launch { mapState.animateCamera(CameraUpdate(center = userPosition ?: WELLINGTON, zoom = zoom)) }
+                } else {
+                    onLocationRequested()
+                }
             },
             modifier = Modifier
                 .align(Alignment.BottomEnd)
@@ -472,7 +495,7 @@ private fun MapScreenPreview() {
             favouriteIds = emptySet(),
             calendarIds = emptySet(),
             isLocationAuthorised = true,
-            actions = MapActions({}, {}, {}, { _, _ -> }, {}, {}, {}, {}, {}, {}, { _, _, _ -> }, {}, {}),
+            actions = MapActions({}, {}, {}, { _, _ -> }, {}, {}, {}, {}, {}, {}, {}, { _, _ -> }, { _, _, _ -> }, {}, {}),
         )
     }
 }

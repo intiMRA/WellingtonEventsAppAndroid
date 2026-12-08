@@ -11,22 +11,22 @@ data class FilterChipModel<Id>(
     val hasOptions: Boolean,
 )
 
-/** A chip title, resolved to text by the composable, e.g. "Sources", "Source: X" or "Sources: 3 selected". */
+/** A chip title, resolved to text by the composable, e.g. "Sources", "Eventfinda" or "Sources · 3". */
 sealed interface ChipTitle {
     data class Plain(@param:StringRes val text: Int) : ChipTitle
-    data class Single(@param:StringRes val format: Int, val value: String) : ChipTitle
+    data class Single(val value: String) : ChipTitle
 
-    data class Count(@param:StringRes val format: Int, val count: Int) : ChipTitle
+    data class Count(@param:StringRes val name: Int, val count: Int) : ChipTitle
 
-    /** "Distance: 37 km"; iOS truncates the distance to whole km. */
+    /** "Within 37 km"; the distance is truncated to whole km. */
     data class Distance(val km: Int) : ChipTitle
 
-    /** "Max Price: $18.00", in NZD. */
+    /** "Up to $18.00", in NZD. */
     data class MaxPrice(val price: Double) : ChipTitle
 
-    /** "Quick Dates: This weekend". */
+    /** The quick date's name, e.g. "This weekend". */
     data class QuickDate(val type: QuickDateType) : ChipTitle
 
-    /** "Dates: 05 December - 12 December", or "Date: 05 December" when [end] is null. */
+    /** The range, e.g. "5 Dec – 12 Dec", or the single day when [end] is null. */
     data class Dates(val start: LocalDate, val end: LocalDate?) : ChipTitle
 }

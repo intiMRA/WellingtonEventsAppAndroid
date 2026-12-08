@@ -1,7 +1,6 @@
 package nz.wellingtonevents.app.cards
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
@@ -9,9 +8,9 @@ import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,32 +26,29 @@ fun FavouriteButton(isFavourited: Boolean, onClick: () -> Unit, modifier: Modifi
     IconToggleButton(checked = isFavourited, onCheckedChange = { onClick() }, modifier = modifier) {
         Icon(
             imageVector = if (isFavourited) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-            contentDescription = stringResource(
-                if (isFavourited) R.string.a11y_remove_from_favourites else R.string.a11y_add_to_favourites,
-            ),
+            contentDescription = stringResource(R.string.a11y_favourite),
         )
     }
 }
 
-/** The calendar button of a screen where tapping it edits the calendar event once there is one, captioned "Edit". */
+/**
+ * The calendar button of a screen where tapping it edits the calendar event once there is one: it adds, then
+ * turns into an edit button in the primary colour.
+ */
 @Composable
 fun EditableCalendarButton(isInCalendar: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        IconToggleButton(checked = isInCalendar, onCheckedChange = { onClick() }) {
-            Icon(
-                painter = painterResource(if (isInCalendar) R.drawable.ic_event_available else R.drawable.ic_event),
-                contentDescription = stringResource(
-                    if (isInCalendar) R.string.a11y_edit_calendar_event else R.string.a11y_add_to_calendar,
-                ),
-            )
-        }
-        if (isInCalendar) {
-            Text(
-                text = stringResource(R.string.edit),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-            )
-        }
+    val colors = if (isInCalendar) {
+        IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.primary)
+    } else {
+        IconButtonDefaults.iconButtonColors()
+    }
+    IconButton(onClick = onClick, modifier = modifier, colors = colors) {
+        Icon(
+            painter = painterResource(if (isInCalendar) R.drawable.ic_edit_calendar else R.drawable.ic_event),
+            contentDescription = stringResource(
+                if (isInCalendar) R.string.a11y_edit_calendar_event else R.string.a11y_add_to_calendar,
+            ),
+        )
     }
 }
 

@@ -1,11 +1,9 @@
 package nz.wellingtonevents.app.utils
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
@@ -18,7 +16,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.tooling.preview.Preview
-import coil3.compose.SubcomposeAsyncImage
+import coil3.compose.AsyncImage
 import nz.wellingtonevents.app.R
 import nz.wellingtonevents.app.designsystem.Spacing
 import nz.wellingtonevents.app.designsystem.WellingtonEventsTheme
@@ -35,7 +33,7 @@ fun ContentImage(
     overlay: @Composable BoxScope.() -> Unit = {},
 ) {
     Box(modifier = modifier) {
-        SubcomposeAsyncImage(
+        AsyncImage(
             model = imageUrl,
             contentDescription = null,
             contentScale = ContentScale.Crop,
@@ -44,14 +42,7 @@ fun ContentImage(
                 .aspectRatio(IMAGE_ASPECT_RATIO)
                 .then(if (clipped) Modifier.clip(MaterialTheme.shapes.medium) else Modifier)
                 .background(MaterialTheme.colorScheme.surfaceVariant),
-            error = {
-                Image(
-                    painter = painterResource(R.drawable.no_image_at_time),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            },
+            error = painterResource(R.drawable.no_image_at_time),
         )
         overlay()
     }

@@ -26,8 +26,8 @@ import androidx.compose.ui.unit.Dp
 import nz.wellingtonevents.app.R
 import nz.wellingtonevents.app.designsystem.Spacing
 import nz.wellingtonevents.app.designsystem.WellingtonEventsTheme
-import nz.wellingtonevents.app.utils.DateFormats
 import nz.wellingtonevents.app.utils.formatNzd
+import nz.wellingtonevents.app.utils.rememberDisplayDateFormats
 
 /** The filter chips, scrolling horizontally inside the screen margins. [elevated] chips stand out over a map. */
 @Composable
@@ -118,15 +118,15 @@ fun ListFilterChip(
 @Composable
 private fun ChipTitle.text(): String = when (this) {
     is ChipTitle.Plain -> stringResource(text)
-    is ChipTitle.Single -> stringResource(format, value)
-    is ChipTitle.Count -> stringResource(format, count)
+    is ChipTitle.Single -> value
+    is ChipTitle.Count -> stringResource(R.string.chip_count, stringResource(name), count)
     is ChipTitle.Distance -> stringResource(R.string.chip_distance_value, km)
     is ChipTitle.MaxPrice -> stringResource(R.string.chip_max_price_value, formatNzd(price, LocalConfiguration.current.locales[0]))
-    is ChipTitle.QuickDate -> stringResource(R.string.chip_quick_date_value, stringResource(type.title))
+    is ChipTitle.QuickDate -> stringResource(type.title)
     is ChipTitle.Dates -> {
-        val formatter = DateFormats.dayMonth(LocalConfiguration.current.locales[0])
+        val formatter = rememberDisplayDateFormats().dayMonth
         if (end == null) {
-            stringResource(R.string.chip_date_value, start.format(formatter))
+            start.format(formatter)
         } else {
             stringResource(R.string.chip_dates_value, start.format(formatter), end.format(formatter))
         }
@@ -141,7 +141,7 @@ private fun FilterChipRowPreview() {
         FilterChipRow(
             chips = listOf(
                 FilterChipModel(FilterId.Date, ChipTitle.Plain(R.string.dates), isSelected = false, hasOptions = true),
-                FilterChipModel(FilterId.Source, ChipTitle.Count(R.string.chip_sources_selected, 3), isSelected = true, hasOptions = true),
+                FilterChipModel(FilterId.Source, ChipTitle.Count(R.string.sources, 3), isSelected = true, hasOptions = true),
                 FilterChipModel(FilterId.OneOf, ChipTitle.Plain(R.string.happening_once), isSelected = true, hasOptions = false),
             ),
             onChipTapped = {},

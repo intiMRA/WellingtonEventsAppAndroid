@@ -2,41 +2,33 @@ package nz.wellingtonevents.app.events.details
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import nz.wellingtonevents.app.R
 import nz.wellingtonevents.app.actions.LocalActionsManager
+import nz.wellingtonevents.app.alerts.AlertSnackbarEffect
 import nz.wellingtonevents.app.calendar.CalendarEditRequest
 import nz.wellingtonevents.app.cards.EditableActionRow
 import nz.wellingtonevents.app.calendar.DatePickerSheet
@@ -47,14 +39,16 @@ import nz.wellingtonevents.app.designsystem.WellingtonEventsTheme
 import nz.wellingtonevents.app.network.EventInfo
 import nz.wellingtonevents.app.network.Location
 import nz.wellingtonevents.app.utils.ContentImage
-import nz.wellingtonevents.app.utils.DateFormats
 import nz.wellingtonevents.app.utils.ImagePill
+import nz.wellingtonevents.app.utils.LabelledValue
 import nz.wellingtonevents.app.utils.MapPreview
+import nz.wellingtonevents.app.utils.OpenWebPageEffect
 import nz.wellingtonevents.app.utils.StartProximity
+import nz.wellingtonevents.app.utils.WellingtonTopBar
 import nz.wellingtonevents.app.utils.openDirections
+import nz.wellingtonevents.app.utils.rememberDisplayDateFormats
 import nz.wellingtonevents.app.utils.shareUrl
 import nz.wellingtonevents.app.utils.shareableUrl
-import nz.wellingtonevents.app.webview.WebViewDialog
 import java.time.LocalDateTime
 
 /** Wires [EventDetailsViewModel], the shared favourites and calendar state, and the calendar app into [EventDetailsScreen]. */
@@ -95,8 +89,9 @@ fun EventDetailsRoute(viewModel: EventDetailsViewModel, onBack: () -> Unit, modi
             onBack = onBack,
             onFavouriteTapped = viewModel::onFavouriteTapped,
             onCalendarTapped = { calendarAccess.request(viewModel.event.id) },
-            onShareTapped = context::shareUrl,
-            onViewEventTapped = viewModel::showWebView,
+            onShareTapped = { context.shareUrl(it, viewModel.event.name) },
+            onViewEventTapped = viewModel::showWebPage,
+            onWebPageFinished = viewModel::webPageFinished,
             onDirectionsTapped = { context.openDirections(it, viewModel.event.venue) },
             onCalendarDatePicked = viewModel::didPickCalendarDate,
             onRouteFinished = viewModel::resetRoute,
@@ -121,6 +116,7 @@ data class EventDetailsActions(
     val onCalendarTapped: () -> Unit,
     val onShareTapped: (String) -> Unit,
     val onViewEventTapped: () -> Unit,
+    val onWebPageFinished: (opened: Boolean) -> Unit,
     val onDirectionsTapped: (Location) -> Unit,
     val onCalendarDatePicked: (LocalDateTime) -> Unit,
     /** The snackbar was shown or a sheet or dialog was closed. */
@@ -128,8 +124,8 @@ data class EventDetailsActions(
 )
 
 /**
- * Port of iOS `EventDetailsView`: the image with the source over it, the actions, name, timing and date,
- * description, map and "View Event". iOS shows no title, so the top app bar has only back and "View Event".
+ * An event's details: favourite, calendar and share in the top app bar, then the image with the source over
+ * it, the name, timing and date, the description, the map and "View event".
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -141,30 +137,21 @@ fun EventDetailsScreen(
     modifier: Modifier = Modifier,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
-    val message = (state.route as? EventDetailsDestination.Alert)?.message?.let { stringResource(it.message) }
-    val onRouteFinished by rememberUpdatedState(actions.onRouteFinished)
-    LaunchedEffect(message) {
-        if (message != null) {
-            snackbarHostState.showSnackbar(message)
-            onRouteFinished()
-        }
-    }
+    AlertSnackbarEffect((state.route as? EventDetailsDestination.Alert)?.message, snackbarHostState, actions.onRouteFinished)
     Scaffold(
         modifier = modifier,
         topBar = {
-            TopAppBar(
-                title = {},
-                navigationIcon = {
-                    IconButton(onClick = actions.onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.a11y_back))
-                    }
-                },
-                actions = {
-                    TextButton(onClick = actions.onViewEventTapped) {
-                        Text(stringResource(R.string.view_event), fontWeight = FontWeight.Bold)
-                    }
-                },
-            )
+            WellingtonTopBar(onBack = actions.onBack, title = "") {
+                EditableActionRow(
+                    isFavourited = content.isFavourited,
+                    isInCalendar = content.isInCalendar,
+                    shareUrl = shareableUrl(event.url),
+                    onFavouriteTapped = actions.onFavouriteTapped,
+                    onCalendarTapped = actions.onCalendarTapped,
+                    onShareTapped = actions.onShareTapped,
+                    horizontalArrangement = Arrangement.Start,
+                )
+            }
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
@@ -174,27 +161,18 @@ fun EventDetailsScreen(
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = Spacing.large),
-            verticalArrangement = Arrangement.spacedBy(Spacing.medium),
+            verticalArrangement = Arrangement.spacedBy(Spacing.large),
         ) {
             ContentImage(imageUrl = event.imageUrl, clipped = true) {
                 ImagePill(text = event.source, modifier = Modifier.align(Alignment.BottomStart))
             }
-            EditableActionRow(
-                isFavourited = content.isFavourited,
-                isInCalendar = content.isInCalendar,
-                shareUrl = shareableUrl(event.url),
-                onFavouriteTapped = actions.onFavouriteTapped,
-                onCalendarTapped = actions.onCalendarTapped,
-                onShareTapped = actions.onShareTapped,
-            )
-            HorizontalDivider()
             EventInfoSection(name = event.name, content = content)
-            HorizontalDivider()
             if (content.paragraphs.isNotEmpty()) {
-                content.paragraphs.forEach { paragraph ->
-                    Text(text = paragraph, style = MaterialTheme.typography.bodyLarge)
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.medium)) {
+                    content.paragraphs.forEach { paragraph ->
+                        Text(text = paragraph, style = MaterialTheme.typography.bodyLarge)
+                    }
                 }
-                HorizontalDivider()
             }
             MapPreview(
                 location = state.location,
@@ -203,7 +181,6 @@ fun EventDetailsScreen(
                 onDirectionsTapped = actions.onDirectionsTapped,
                 modifier = Modifier.align(Alignment.CenterHorizontally),
             )
-            HorizontalDivider()
             Button(
                 onClick = actions.onViewEventTapped,
                 modifier = Modifier
@@ -221,7 +198,7 @@ fun EventDetailsScreen(
 @Composable
 private fun DetailsDestinationFor(route: EventDetailsDestination?, event: EventInfo, actions: EventDetailsActions) {
     when (route) {
-        is EventDetailsDestination.WebView -> WebViewDialog(url = route.url, onClose = actions.onRouteFinished)
+        is EventDetailsDestination.WebPage -> OpenWebPageEffect(url = route.url, onFinished = actions.onWebPageFinished)
         EventDetailsDestination.CalendarDates -> DatePickerSheet(
             dates = event.dates,
             onAddToCalendar = actions.onCalendarDatePicked,
@@ -235,7 +212,7 @@ private fun DetailsDestinationFor(route: EventDetailsDestination?, event: EventI
 private fun EventInfoSection(name: String, content: EventDetailsContent) {
     val colors = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.extraSmall)) {
-        Text(text = name, style = MaterialTheme.typography.headlineSmall)
+        Text(text = name, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
         if (content.startProximity == StartProximity.Soon) {
             Text(
                 text = stringResource(R.string.happening_soon),
@@ -249,19 +226,10 @@ private fun EventInfoSection(name: String, content: EventDetailsContent) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.error,
             )
-        } else {
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.extraSmall)) {
-                Text(
-                    text = stringResource(R.string.date),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.onSurfaceVariant,
-                )
-                content.eventDate?.let { eventDate ->
-                    val formatter = if (eventDate.isAllDay) DateFormats.shortDisplay() else DateFormats.shortDisplayWithTime()
-                    Text(text = eventDate.date.format(formatter), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-                }
-            }
+        } else if (content.eventDate != null) {
+            val formats = rememberDisplayDateFormats()
+            val formatter = if (content.eventDate.isAllDay) formats.weekdayDayMonth else formats.weekdayDayMonthTime
+            LabelledValue(label = stringResource(R.string.date), value = content.eventDate.date.format(formatter))
         }
         if (content.hasMultipleDates) {
             Text(text = stringResource(R.string.multiple_dates_2), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
@@ -304,6 +272,7 @@ private fun EventDetailsScreenPreview() {
                 onCalendarTapped = {},
                 onShareTapped = {},
                 onViewEventTapped = {},
+                onWebPageFinished = {},
                 onDirectionsTapped = {},
                 onCalendarDatePicked = {},
                 onRouteFinished = {},

@@ -30,16 +30,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import nz.wellingtonevents.app.R
 import nz.wellingtonevents.app.designsystem.Spacing
 import nz.wellingtonevents.app.designsystem.WellingtonEventsTheme
-import nz.wellingtonevents.app.utils.DateFormats
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
+import nz.wellingtonevents.app.utils.rememberDisplayDateFormats
 
 /**
  * The Dates sheet (iOS `DatesFilterView`): a From/To range and the quick dates. A quick date wins over
@@ -58,6 +57,7 @@ fun DatesFilterSheet(
     var end by rememberSaveable { mutableStateOf(endDate) }
     var quick by rememberSaveable { mutableStateOf(quickDate) }
     FilterSheet(
+        title = stringResource(R.string.dates),
         onDismiss = onDismiss,
         onApply = { onApply(start, maxOf(start, end), quick) },
         modifier = modifier,
@@ -93,7 +93,7 @@ private fun DatesFilterContent(
     }
 }
 
-/** "From:"/"To:" and a button showing the date, which opens a date picker no earlier than [earliest]. */
+/** "From" or "To" and a button showing the date, which opens a date picker no earlier than [earliest]. */
 @Composable
 private fun DateRow(
     @StringRes label: Int,
@@ -113,7 +113,7 @@ private fun DateRow(
         OutlinedButton(onClick = { isPickerOpen = true }, enabled = enabled) {
             Icon(Icons.Filled.DateRange, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
             Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-            Text(date.format(DateFormats.dayMonthYear(LocalConfiguration.current.locales[0])))
+            Text(date.format(rememberDisplayDateFormats().dayMonthYear))
         }
     }
     if (isPickerOpen) {

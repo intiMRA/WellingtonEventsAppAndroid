@@ -1,6 +1,8 @@
 package nz.wellingtonevents.app.events.list
 
+import androidx.lifecycle.SavedStateHandle
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
@@ -13,8 +15,10 @@ import nz.wellingtonevents.app.filters.DatesSelection
 import nz.wellingtonevents.app.filters.SEARCH_DEBOUNCE
 import nz.wellingtonevents.app.filters.FilterId
 import nz.wellingtonevents.app.filters.QuickDateType
+import nz.wellingtonevents.app.filters.distanceKm
 import nz.wellingtonevents.app.network.Location
 import nz.wellingtonevents.app.network.EventInfo
+import nz.wellingtonevents.app.network.EventsRepositoryError
 import nz.wellingtonevents.app.network.EventsResponse
 import nz.wellingtonevents.app.network.Filters
 import nz.wellingtonevents.app.testing.CalendarFailure
@@ -28,9 +32,11 @@ import nz.wellingtonevents.app.testing.Tomorrow
 import nz.wellingtonevents.app.testing.testEvent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import java.io.IOException
 import java.time.LocalDate
 import java.time.LocalDateTime
 import kotlin.time.Duration.Companion.seconds
@@ -67,11 +73,11 @@ class ListViewModelTest {
     private val ListViewModel.eventIds get() = uiState.value.events.map { it.id }
 
     @Test
-    fun loadingLastsForTheFetchPlusTwoSeconds() = runTest(main.testDispatcher) {
+    fun firstLoadShowsLoadingForAtLeastTheMinimum() = runTest(main.testDispatcher) {
         viewModel().let { viewModel ->
             runCurrent()
             assertTrue(viewModel.uiState.value.isLoading)
-            advanceTimeBy(ListViewModel.LOADING_DURATION.inWholeMilliseconds - 1)
+            advanceTimeBy(ListViewModel.MINIMUM_LOADING_DURATION.inWholeMilliseconds - 1)
             assertTrue(viewModel.uiState.value.isLoading)
             advanceTimeBy(2)
             assertFalse(viewModel.uiState.value.isLoading)
@@ -79,19 +85,74 @@ class ListViewModelTest {
     }
 
     @Test
-    fun refreshShowsTheRefreshIndicatorNotTheLoadingScreen() = runTest(main.testDispatcher) {
-        val viewModel = loadedViewModel(testEvent("1"), testEvent("2"))
+    fun firstLoadKeepsLoadingUntilASlowFetchEnds() = runTest(main.testDispatcher) {
+        repository.fetchGate = CompletableDeferred()
+        val viewModel = viewModel()
+
+        advanceTimeBy(ListViewModel.MINIMUM_LOADING_DURATION.inWholeMilliseconds + 1)
+        assertTrue(viewModel.uiState.value.isLoading)
+
+        repository.fetchGate?.complete(Unit)
+        runCurrent()
+        assertFalse(viewModel.uiState.value.isLoading)
+    }
+
+    @Test
+    fun refreshWithAFilterOnKeepsFavouritesTheFilterHides() = runTest(main.testDispatcher) {
+        val hidden = testEvent("2", dates = listOf(Tomorrow, Tomorrow.plusDays(1)))
+        repository.favourites += hidden
+        val viewModel = loadedViewModel(testEvent("1"), hidden)
         viewModel.onChipTapped(FilterId.OneOf)
+        assertEquals(listOf("1"), viewModel.eventIds)
+
+        viewModel.refresh()
+        advanceUntilIdle()
+
+        assertEquals(listOf(hidden), repository.favourites)
+        assertTrue(actionsManager.isEventFavourited("2"))
+        assertTrue(repository.deletedFavouriteIds.all { it.isEmpty() })
+    }
+
+    @Test
+    fun refreshEndsWhenTheFetchDoes() = runTest(main.testDispatcher) {
+        val viewModel = loadedViewModel(testEvent("1"))
+
+        viewModel.refresh()
+        runCurrent()
+
+        assertFalse(viewModel.uiState.value.isRefreshing)
+    }
+
+    @Test
+    fun refreshShowsTheRefreshIndicatorNotTheLoadingScreen() = runTest(main.testDispatcher) {
+        val viewModel = loadedViewModel(testEvent("1"))
+        repository.fetchGate = CompletableDeferred()
 
         viewModel.refresh()
         runCurrent()
         assertTrue(viewModel.uiState.value.isRefreshing)
         assertFalse(viewModel.uiState.value.isLoading)
-        assertEquals(emptyList<Any>(), viewModel.uiState.value.selectedFilters)
 
+        repository.fetchGate?.complete(Unit)
         advanceUntilIdle()
         assertFalse(viewModel.uiState.value.isRefreshing)
-        assertEquals(listOf("1", "2"), viewModel.eventIds)
+    }
+
+    @Test
+    fun refreshKeepsTheFiltersAndAppliesThemToTheNewEvents() = runTest(main.testDispatcher) {
+        val viewModel = loadedViewModel(testEvent("1"), testEvent("2", dates = listOf(Tomorrow, Tomorrow.plusDays(1))))
+        viewModel.onChipTapped(FilterId.OneOf)
+        assertEquals(listOf("1"), viewModel.eventIds)
+        repository.response = EventsResponse(
+            listOf(testEvent("3"), testEvent("4", dates = listOf(Tomorrow, Tomorrow.plusDays(1)))),
+            filters = null,
+        )
+
+        viewModel.refresh()
+        advanceUntilIdle()
+
+        assertEquals(1, viewModel.uiState.value.selectedFilters.size)
+        assertEquals(listOf("3"), viewModel.eventIds)
     }
 
     @Test
@@ -108,39 +169,69 @@ class ListViewModelTest {
     }
 
     @Test
-    fun failedFetchShowsNoEventsAndStopsLoading() = runTest(main.testDispatcher) {
+    fun failedFirstLoadIsMarkedAsFailedAndStopsLoading() = runTest(main.testDispatcher) {
         repository.fetchFails = true
 
         val viewModel = viewModel().also { advanceUntilIdle() }
 
         assertEquals(emptyList<String>(), viewModel.eventIds)
         assertFalse(viewModel.uiState.value.isLoading)
+        assertTrue(viewModel.uiState.value.loadFailed)
+        assertNull(viewModel.uiState.value.route)
     }
 
     @Test
-    fun failedRefetchKeepsTheEventsAlreadyShown() = runTest(main.testDispatcher) {
+    fun retryAfterAFailedFirstLoadShowsTheEvents() = runTest(main.testDispatcher) {
+        repository.fetchFails = true
+        val viewModel = viewModel().also { advanceUntilIdle() }
+        repository.fetchFails = false
+        repository.response = EventsResponse(listOf(testEvent("1")), filters = null)
+
+        viewModel.setup()
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.loadFailed)
+        assertEquals(listOf("1"), viewModel.eventIds)
+    }
+
+    @Test
+    fun failedRefreshKeepsTheEventsAndOffersARetry() = runTest(main.testDispatcher) {
         val viewModel = loadedViewModel(testEvent("1"), testEvent("2"))
         repository.fetchFails = true
 
-        viewModel.setup()
+        viewModel.refresh()
         advanceUntilIdle()
 
         assertEquals(listOf("1", "2"), viewModel.eventIds)
+        assertFalse(viewModel.uiState.value.loadFailed)
+        assertEquals(ListDestination.Alert(AlertMessage.RefreshFailed), viewModel.uiState.value.route)
     }
 
     @Test
-    fun fetchClearsSelectedFiltersButKeepsTheSearchText() = runTest(main.testDispatcher) {
+    fun refetchKeepsTheSearchAndItsResults() = runTest(main.testDispatcher) {
         val viewModel = loadedViewModel(testEvent("1", name = "Jazz Night"), testEvent("2", name = "Rock Show"))
         viewModel.onSearchTextChanged("Jazz")
         advanceUntilIdle()
-        viewModel.onChipTapped(FilterId.OneOf)
 
         viewModel.setup()
         advanceUntilIdle()
 
-        assertEquals(emptyList<Any>(), viewModel.uiState.value.selectedFilters)
         assertEquals("Jazz", viewModel.uiState.value.searchText)
-        assertEquals(listOf("1", "2"), viewModel.eventIds)
+        assertEquals(listOf("1"), viewModel.eventIds)
+    }
+
+    @Test
+    fun searchTextIsRestoredFromSavedStateAndApplied() = runTest(main.testDispatcher) {
+        repository.response = EventsResponse(listOf(testEvent("1", name = "Jazz Night"), testEvent("2", name = "Rock Show")), filters = null)
+        val savedState = SavedStateHandle()
+        ListViewModel(repository, actionsManager, locationProvider, LatitudeKmCalculator, FixedClock, savedStateHandle = savedState)
+            .onSearchTextChanged("Jazz")
+
+        val restored = ListViewModel(repository, actionsManager, locationProvider, LatitudeKmCalculator, FixedClock, savedStateHandle = savedState)
+        advanceUntilIdle()
+
+        assertEquals("Jazz", restored.uiState.value.searchText)
+        assertEquals(listOf("1"), restored.eventIds)
     }
 
     @Test
@@ -148,14 +239,14 @@ class ListViewModelTest {
         val viewModel = loadedViewModel(testEvent("1", name = "Jazz Night"), testEvent("2", name = "Rock Show"))
         viewModel.onSearchTextChanged("Jazz")
         advanceUntilIdle()
-        viewModel.setup()
-        advanceUntilIdle()
+        val scrollRequests = viewModel.uiState.value.scrollToTopRequests
 
         viewModel.onSearchTextChanged("Jaz")
         viewModel.onSearchTextChanged("Jazz")
         advanceUntilIdle()
 
-        assertEquals(listOf("1", "2"), viewModel.eventIds)
+        assertEquals(scrollRequests, viewModel.uiState.value.scrollToTopRequests)
+        assertEquals(listOf("1"), viewModel.eventIds)
     }
 
     @Test
@@ -379,19 +470,28 @@ class ListViewModelTest {
         viewModel.didSelectFilterValues(listOf("Concert"), FilterId.EventType)
         viewModel.didSelectFilterValues(listOf("A", "B", "C"), FilterId.Source)
 
-        val chips = viewModel.uiState.value.chips(isLocationAuthorised = false).associateBy { it.id }
+        val chips = viewModel.uiState.value.chips.associateBy { it.id }
 
-        assertEquals(ChipTitle.Single(R.string.chip_event_type_value, "Concert"), chips.getValue(FilterId.EventType).title)
-        assertEquals(ChipTitle.Count(R.string.chip_sources_selected, 3), chips.getValue(FilterId.Source).title)
+        assertEquals(ChipTitle.Single("Concert"), chips.getValue(FilterId.EventType).title)
+        assertEquals(ChipTitle.Count(R.string.sources, 3), chips.getValue(FilterId.Source).title)
         assertEquals(ChipTitle.Plain(R.string.dates), chips.getValue(FilterId.Date).title)
-        assertFalse(FilterId.Distance in chips)
+        assertEquals(ChipTitle.Plain(R.string.distance), chips.getValue(FilterId.Distance).title)
+    }
+
+    @Test
+    fun locationAccessDeniedPointsToSettings() = runTest(main.testDispatcher) {
+        val viewModel = loadedViewModel(testEvent("1"))
+
+        viewModel.locationAccessDenied()
+
+        assertEquals(ListDestination.Alert(AlertMessage.LocationDenied), viewModel.uiState.value.route)
     }
 
     @Test
     fun chipOrderMatchesIos() = runTest(main.testDispatcher) {
         val viewModel = loadedViewModel(testEvent("1"))
 
-        val ids = viewModel.uiState.value.chips(isLocationAuthorised = true).map { it.id }
+        val ids = viewModel.uiState.value.chips.map { it.id }
 
         assertEquals(
             listOf(FilterId.Date, FilterId.EventType, FilterId.Distance, FilterId.Source, FilterId.OneOf, FilterId.MultipleDates),
@@ -412,6 +512,45 @@ class ListViewModelTest {
         viewModel.appBecameActive()
         advanceUntilIdle()
         assertEquals(2, repository.fetchCount)
+    }
+
+    @Test
+    fun failedResumeRefetchLeavesAnOpenSheetAlone() = runTest(main.testDispatcher) {
+        val viewModel = loadedViewModel(testEvent("1"))
+        viewModel.onChipTapped(FilterId.Date)
+        val sheet = viewModel.uiState.value.route
+        assertTrue(sheet is ListDestination.Dates)
+        repository.fetchFails = true
+
+        viewModel.appBecameActive()
+        advanceUntilIdle()
+
+        assertEquals(sheet, viewModel.uiState.value.route)
+    }
+
+    @Test
+    fun appBecameActiveRefetchesALoadedListAsARefresh() = runTest(main.testDispatcher) {
+        val viewModel = loadedViewModel(testEvent("1"))
+        repository.fetchGate = CompletableDeferred()
+
+        viewModel.appBecameActive()
+        runCurrent()
+
+        assertTrue(viewModel.uiState.value.isRefreshing)
+        assertFalse(viewModel.uiState.value.isLoading)
+        repository.fetchGate?.complete(Unit)
+    }
+
+    @Test
+    fun appBecameActiveKeepsTheListWhenTheCacheDateCannotBeRead() = runTest(main.testDispatcher) {
+        val viewModel = loadedViewModel(testEvent("1"))
+        repository.cacheCheckError = EventsRepositoryError.Storage(IOException("disk"))
+
+        viewModel.appBecameActive()
+        advanceUntilIdle()
+
+        assertEquals(1, repository.fetchCount)
+        assertEquals(listOf("1"), viewModel.uiState.value.events.map { it.id })
     }
 
     @Test
@@ -556,7 +695,7 @@ class ListViewModelTest {
     }
 
     @Test
-    fun refreshDropsADistanceStillWaitingForALocation() = runTest(main.testDispatcher) {
+    fun refreshKeepsADistanceStillWaitingForALocation() = runTest(main.testDispatcher) {
         val viewModel = loadedViewModel(testEvent("1"))
         locationProvider.delay = 10.seconds
 
@@ -565,8 +704,7 @@ class ListViewModelTest {
         viewModel.refresh()
         advanceUntilIdle()
 
-        assertEquals(emptyList<Any>(), viewModel.uiState.value.selectedFilters)
-        assertEquals(listOf("1"), viewModel.eventIds)
+        assertEquals(5.0, viewModel.uiState.value.selectedFilters.distanceKm)
     }
 
     @Test
@@ -582,7 +720,7 @@ class ListViewModelTest {
     @Test
     fun dateAndDistanceChipTitlesShowTheSelection() = runTest(main.testDispatcher) {
         val viewModel = loadedViewModel(testEvent("1"))
-        fun chips() = viewModel.uiState.value.chips(isLocationAuthorised = true).associateBy { it.id }
+        fun chips() = viewModel.uiState.value.chips.associateBy { it.id }
 
         viewModel.didSelectDates(today, today.plusDays(7), null)
         assertEquals(ChipTitle.Dates(today, today.plusDays(7)), chips().getValue(FilterId.Date).title)

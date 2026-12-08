@@ -33,6 +33,9 @@ sealed class EventsRepositoryError(message: String, cause: Throwable? = null) : 
 
     /** Stored data couldn't be read back. */
     class Decoding(cause: Throwable) : EventsRepositoryError("Couldn't read stored events", cause)
+
+    /** The device storage failed while reading or writing the cached feed. */
+    class Storage(cause: Throwable) : EventsRepositoryError("Couldn't access stored events", cause)
 }
 
 /** The iOS `UserDefaults` keys an events repository stores under. */

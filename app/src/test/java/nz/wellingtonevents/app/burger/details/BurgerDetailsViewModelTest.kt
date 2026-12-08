@@ -39,28 +39,38 @@ class BurgerDetailsViewModelTest {
     private fun viewModel() = BurgerDetailsViewModel(burger, actionsManager)
 
     @Test
-    fun showWebViewSetsRoute() = runTest(main.testDispatcher) {
+    fun showWebPageSetsRoute() = runTest(main.testDispatcher) {
         val viewModel = viewModel()
 
-        viewModel.showWebView()
+        viewModel.showWebPage()
 
-        assertEquals(BurgerDetailsDestination.WebView("https://example.com/burger"), viewModel.route.value)
+        assertEquals(BurgerDetailsDestination.WebPage("https://example.com/burger"), viewModel.route.value)
     }
 
     @Test
-    fun showWebViewDoesNothingWithoutAWebUrl() = runTest(main.testDispatcher) {
+    fun showWebPageDoesNothingWithoutAWebUrl() = runTest(main.testDispatcher) {
         val viewModel = BurgerDetailsViewModel(burger.copy(url = "not a url"), actionsManager)
 
-        viewModel.showWebView()
+        viewModel.showWebPage()
 
         assertNull(viewModel.route.value)
     }
 
     @Test
+    fun webPageThatCouldNotOpenShowsAMessage() = runTest(main.testDispatcher) {
+        val viewModel = viewModel()
+        viewModel.showWebPage()
+
+        viewModel.webPageFinished(opened = false)
+
+        assertEquals(BurgerDetailsDestination.Alert(AlertMessage.OpenWebPageFailed), viewModel.route.value)
+    }
+
+    @Test
     fun resetRouteClearsRoute() = runTest(main.testDispatcher) {
         val viewModel = viewModel()
-        viewModel.showWebView()
-        assertEquals(BurgerDetailsDestination.WebView("https://example.com/burger"), viewModel.route.value)
+        viewModel.showWebPage()
+        assertEquals(BurgerDetailsDestination.WebPage("https://example.com/burger"), viewModel.route.value)
 
         viewModel.resetRoute()
 

@@ -4,20 +4,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
@@ -29,6 +24,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import nz.wellingtonevents.app.R
 import nz.wellingtonevents.app.actions.LocalActionsManager
+import nz.wellingtonevents.app.alerts.AlertSnackbarEffect
 import nz.wellingtonevents.app.calendar.DatePickerSheet
 import nz.wellingtonevents.app.calendar.rememberCalendarAccess
 import nz.wellingtonevents.app.cards.EventsCard
@@ -41,18 +37,23 @@ import nz.wellingtonevents.app.filters.FilterChipRow
 import nz.wellingtonevents.app.filters.FilterId
 import nz.wellingtonevents.app.filters.FilterOptionsSheet
 import nz.wellingtonevents.app.filters.QuickDateType
-import nz.wellingtonevents.app.location.rememberLocationAuthorisation
+import nz.wellingtonevents.app.location.LocationReason
+import nz.wellingtonevents.app.location.rememberLocationAccess
 import nz.wellingtonevents.app.network.EventInfo
 import nz.wellingtonevents.app.network.EventsRepository
 import nz.wellingtonevents.app.report.ReportCategoryRoute
 import nz.wellingtonevents.app.utils.AdaptiveCardList
-import nz.wellingtonevents.app.utils.CardListPadding
+import nz.wellingtonevents.app.utils.EmptyListView
 import nz.wellingtonevents.app.utils.FavouritesFilterToggle
+import nz.wellingtonevents.app.utils.LoadFailedView
 import nz.wellingtonevents.app.utils.LoadingView
 import nz.wellingtonevents.app.utils.WellingtonTopBar
 import nz.wellingtonevents.app.utils.shareUrl
 
-/** The Events tab: wires [ListViewModel] and the shared favourites into [ListScreen]. */
+/**
+ * The Events tab: wires [ListViewModel] and the shared favourites into [ListScreen]. The list also scrolls to
+ * the top when [scrollToTopRequests] grows, which re-selecting the tab does.
+ */
 @Composable
 fun ListRoute(
     viewModel: ListViewModel,
@@ -60,6 +61,8 @@ fun ListRoute(
     onEventTapped: (EventInfo) -> Unit,
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
+    title: String? = null,
+    scrollToTopRequests: Int = 0,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val actionsManager = LocalActionsManager.current
@@ -72,34 +75,40 @@ fun ListRoute(
         if (granted) viewModel.onCalendarTapped(event) else viewModel.calendarAccessDenied()
     }
     val context = LocalContext.current
-    val isLocationAuthorised = rememberLocationAuthorisation()
+    val locationAccess = rememberLocationAccess(
+        onGranted = { viewModel.onChipTapped(FilterId.Distance) },
+        onDeniedForGood = viewModel::locationAccessDenied,
+    )
     LifecycleResumeEffect(viewModel) {
         viewModel.appBecameActive()
         onPauseOrDispose {}
     }
     ListScreen(
-        state = state,
+        state = state.copy(scrollToTopRequests = state.scrollToTopRequests + scrollToTopRequests),
         favouriteIds = favouriteIds,
         calendarIds = calendarIds,
-        isLocationAuthorised = isLocationAuthorised,
         actions = ListActions(
             onEventTapped = onEventTapped,
             onCalendarTapped = { calendarAccess.request(it.id) },
             onCalendarDatePicked = viewModel::didPickCalendarDate,
             onSearchTextChanged = viewModel::onSearchTextChanged,
-            onChipTapped = viewModel::onChipTapped,
+            onChipTapped = { id ->
+                if (id == FilterId.Distance) locationAccess.request(LocationReason.DistanceFilter) else viewModel.onChipTapped(id)
+            },
             onClearFilter = { viewModel.clearFilters(listOf(it)) },
             onFavouritesFilterTapped = viewModel::didTapFavouritesFilter,
             onFavouriteTapped = viewModel::onFavouriteTapped,
             onShareTapped = context::shareUrl,
             onReportTapped = viewModel::onReportTapped,
             onRefresh = viewModel::refresh,
+            onRetry = viewModel::setup,
             onFilterValuesSelected = viewModel::didSelectFilterValues,
             onDatesSelected = viewModel::didSelectDates,
             onDistanceSelected = viewModel::didSelectDistance,
             onRouteFinished = viewModel::resetRoute,
         ),
         onBack = onBack,
+        title = title,
         reportCategorySheet = { route ->
             ReportCategoryRoute(
                 event = route.event,
@@ -121,9 +130,11 @@ data class ListActions(
     val onClearFilter: (FilterId) -> Unit,
     val onFavouritesFilterTapped: () -> Unit,
     val onFavouriteTapped: (EventInfo) -> Unit,
-    val onShareTapped: (String) -> Unit,
+    val onShareTapped: (url: String, title: String) -> Unit,
     val onReportTapped: (EventInfo) -> Unit,
     val onRefresh: () -> Unit,
+    /** Try the first load again after it failed. */
+    val onRetry: () -> Unit,
     val onFilterValuesSelected: (List<String>, FilterId) -> Unit,
     val onDatesSelected: (LocalDate, LocalDate, QuickDateType?) -> Unit,
     val onDistanceSelected: (Double) -> Unit,
@@ -134,7 +145,7 @@ data class ListActions(
 /**
  * The events list: top app bar, search and filter chips over the loading view, the list or the grid.
  * [reportCategorySheet] draws the report sheet while the route asks for it. The top app bar shows a back arrow
- * when [onBack] is given, and hides while the list scrolls down.
+ * when [onBack] is given and [title] in place of the logo when one is, and hides while the list scrolls down.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -142,30 +153,28 @@ fun ListScreen(
     state: ListUiState,
     favouriteIds: Set<String>,
     calendarIds: Set<String>,
-    isLocationAuthorised: Boolean,
     actions: ListActions,
     reportCategorySheet: @Composable (ListDestination.ReportCategory) -> Unit,
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
+    title: String? = null,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
-    val message = (state.route as? ListDestination.Alert)?.message?.let { stringResource(it.message) }
-    val onRouteFinished by rememberUpdatedState(actions.onRouteFinished)
-    LaunchedEffect(message) {
-        if (message != null) {
-            snackbarHostState.showSnackbar(message)
-            onRouteFinished()
-        }
-    }
+    AlertSnackbarEffect(
+        alert = (state.route as? ListDestination.Alert)?.message,
+        snackbarHostState = snackbarHostState,
+        onFinished = actions.onRouteFinished,
+        onRetry = actions.onRefresh,
+    )
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            WellingtonTopBar(onBack = onBack, scrollBehavior = scrollBehavior) {
+            WellingtonTopBar(onBack = onBack, title = title, scrollBehavior = scrollBehavior) {
                 FavouritesFilterToggle(
                     isFavouritesFilterOn = state.isFavouritesFilterOn,
                     onFavouritesFilterTapped = actions.onFavouritesFilterTapped,
-                    enabled = !state.isBusy,
+                    enabled = !state.isLoading,
                 )
             }
         },
@@ -180,14 +189,14 @@ fun ListScreen(
             EventsSearchBar(
                 query = state.searchText,
                 onQueryChange = actions.onSearchTextChanged,
-                enabled = !state.isBusy,
+                enabled = !state.isLoading,
                 modifier = Modifier.padding(horizontal = Spacing.large),
             )
             FilterChipRow(
-                chips = state.chips(isLocationAuthorised),
+                chips = state.chips,
                 onChipTapped = actions.onChipTapped,
                 onClearTapped = actions.onClearFilter,
-                enabled = !state.isBusy,
+                enabled = !state.isLoading,
             )
             if (state.isLoading) {
                 LoadingView(Modifier.weight(1f))
@@ -214,6 +223,7 @@ private fun SheetFor(
 ) {
     when (route) {
         is ListDestination.FilterOptions -> FilterOptionsSheet(
+            title = stringResource(if (route.id == FilterId.Source) R.string.sources else R.string.event_types),
             options = route.options,
             initiallySelected = route.selected,
             onApply = { actions.onFilterValuesSelected(it, route.id) },
@@ -251,8 +261,12 @@ private fun EventsContent(
     modifier: Modifier = Modifier,
 ) {
     PullToRefreshBox(isRefreshing = state.isRefreshing, onRefresh = actions.onRefresh, modifier = modifier) {
+        if (state.loadFailed) {
+            LoadFailedView(onRetry = actions.onRetry)
+            return@PullToRefreshBox
+        }
         if (state.events.isEmpty()) {
-            EmptyView()
+            EmptyListView(text = stringResource(R.string.no_events_found))
             return@PullToRefreshBox
         }
         AdaptiveCardList(items = state.events, key = { it.id }, scrollToTopRequests = state.scrollToTopRequests) { event ->
@@ -263,22 +277,8 @@ private fun EventsContent(
                 onCardTapped = { actions.onEventTapped(event) },
                 onFavouriteTapped = { actions.onFavouriteTapped(event) },
                 onCalendarTapped = { actions.onCalendarTapped(event) },
-                onShareTapped = actions.onShareTapped,
+                onShareTapped = { actions.onShareTapped(it, event.name) },
                 onReportTapped = { actions.onReportTapped(event) },
-            )
-        }
-    }
-}
-
-/** "No events found"; scrollable so pull to refresh still works on an empty list. */
-@Composable
-private fun EmptyView() {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = CardListPadding) {
-        item {
-            Text(
-                text = stringResource(R.string.no_events_found),
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
@@ -294,8 +294,7 @@ private fun ListScreenPreview() {
             state = ListUiState(isLoading = false),
             favouriteIds = emptySet(),
             calendarIds = emptySet(),
-            isLocationAuthorised = false,
-            actions = ListActions({}, {}, { _, _ -> }, {}, {}, {}, {}, {}, {}, {}, {}, { _, _ -> }, { _, _, _ -> }, {}, {}),
+            actions = ListActions({}, {}, { _, _ -> }, {}, {}, {}, {}, {}, { _, _ -> }, {}, {}, {}, { _, _ -> }, { _, _, _ -> }, {}, {}),
             reportCategorySheet = {},
         )
     }

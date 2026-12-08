@@ -37,6 +37,21 @@ class ActionsManagerTest {
     }
 
     @Test
+    fun setUpDropsEventsThatLeftTheFeedFromMemory() = runTest {
+        val kept = testEvent("kept")
+        val gone = testEvent("gone")
+        repository.favourites += listOf(kept, gone)
+        repository.calendar += listOf(kept, gone)
+
+        manager.setUp(listOf(kept))
+
+        assertTrue(manager.isEventFavourited("kept"))
+        assertFalse(manager.isEventFavourited("gone"))
+        assertTrue(manager.isEventInCalendar("kept"))
+        assertFalse(manager.isEventInCalendar("gone"))
+    }
+
+    @Test
     fun setUpLoadsFavouritesAndCalendarState() = runTest {
         val favourite = testEvent("favourite")
         val inCalendar = testEvent("in-calendar")

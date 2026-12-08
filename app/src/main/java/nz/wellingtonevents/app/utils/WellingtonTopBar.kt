@@ -12,6 +12,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
@@ -20,20 +21,22 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import nz.wellingtonevents.app.R
 import nz.wellingtonevents.app.designsystem.WellingtonEventsTheme
 
 /**
- * Port of iOS `View+ToolBar`: the logo as the title, with [actions] at the end, and a back arrow when
- * [onBack] is given.
+ * The app's top bar: the logo on top-level screens, or [title] on a pushed one, with [actions] at the end and a
+ * back arrow when [onBack] is given.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WellingtonTopBar(
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
+    title: String? = null,
     scrollBehavior: TopAppBarScrollBehavior? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
@@ -48,13 +51,17 @@ fun WellingtonTopBar(
         },
         scrollBehavior = scrollBehavior,
         title = {
-            Image(
-                painter = painterResource(R.drawable.bar),
-                contentDescription = stringResource(R.string.a11y_logo),
-                contentScale = ContentScale.Fit,
-                colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurface),
-                modifier = Modifier.height(LOGO_HEIGHT),
-            )
+            if (title != null) {
+                Text(text = title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            } else {
+                Image(
+                    painter = painterResource(R.drawable.bar),
+                    contentDescription = stringResource(R.string.a11y_logo),
+                    contentScale = ContentScale.Fit,
+                    colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurface),
+                    modifier = Modifier.height(LOGO_HEIGHT),
+                )
+            }
         },
         actions = actions,
     )
@@ -76,9 +83,7 @@ fun FavouritesFilterToggle(
     ) {
         Icon(
             imageVector = if (isFavouritesFilterOn) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-            contentDescription = stringResource(
-                if (isFavouritesFilterOn) R.string.a11y_show_all_events else R.string.a11y_show_favourites,
-            ),
+            contentDescription = stringResource(R.string.a11y_show_favourites),
         )
     }
 }

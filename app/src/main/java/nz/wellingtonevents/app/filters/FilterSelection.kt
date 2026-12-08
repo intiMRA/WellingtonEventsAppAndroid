@@ -61,36 +61,30 @@ fun List<EventFilter>.clearing(ids: Collection<FilterId>): List<EventFilter> {
 
 val List<EventFilter>.distanceKm: Double? get() = selectedFilter<DistanceFilter>()?.distanceKm
 
-/** The Dates chip: the quick date's title when one is on, else the range's; "Date: X" for a single day. */
+/** The Dates chip: the quick date's title when one is on, else the range or the single day. */
 fun List<EventFilter>.datesChip(): FilterChipModel<FilterId> {
     val isSelected = any { it.id == FilterId.Date || it.id == FilterId.QuickDate }
     return FilterChipModel(FilterId.Date, datesChipTitle(), isSelected, hasOptions = true)
 }
 
-/** The Distance chip: "Distance: 37 km" when applied. */
+/** The Distance chip: "Within 37 km" when applied. */
 fun List<EventFilter>.distanceChip(): FilterChipModel<FilterId> = distanceChip(FilterId.Distance, distanceKm)
 
-/** A Distance chip for [id]: "Distance: 37 km" when [distanceKm] is applied, else "Distance". */
+/** A Distance chip for [id]: "Within 37 km" when [distanceKm] is applied, else "Distance". */
 fun <Id> distanceChip(id: Id, distanceKm: Double?): FilterChipModel<Id> {
     val title = distanceKm?.let { ChipTitle.Distance(it.toInt()) } ?: ChipTitle.Plain(R.string.distance)
     return FilterChipModel(id, title, isSelected = distanceKm != null, hasOptions = true)
 }
 
 /**
- * A chip for a multi-value filter: [plain] when nothing is selected, "X: value" for one value and
- * "Xs: 3 selected" for several.
+ * A chip for a multi-value filter: its [name] when nothing is selected, the value when one is, and the
+ * name with the count for several.
  */
-fun <Id> optionsChip(
-    id: Id,
-    @StringRes plain: Int,
-    @StringRes singleFormat: Int,
-    @StringRes countFormat: Int,
-    values: List<String>?,
-): FilterChipModel<Id> {
+fun <Id> optionsChip(id: Id, @StringRes name: Int, values: List<String>?): FilterChipModel<Id> {
     val title = when {
-        values == null -> ChipTitle.Plain(plain)
-        values.size > 1 -> ChipTitle.Count(countFormat, values.size)
-        else -> ChipTitle.Single(singleFormat, values.firstOrNull().orEmpty())
+        values == null -> ChipTitle.Plain(name)
+        values.size > 1 -> ChipTitle.Count(name, values.size)
+        else -> ChipTitle.Single(values.firstOrNull().orEmpty())
     }
     return FilterChipModel(id, title, isSelected = values != null, hasOptions = true)
 }
@@ -103,6 +97,9 @@ private fun List<EventFilter>.datesChipTitle(): ChipTitle {
 
 /** iOS debounces the search field by 0.1 s. */
 val SEARCH_DEBOUNCE = 100.milliseconds
+
+/** Where a list's ViewModel keeps the search text in its saved state, so it survives process death. */
+const val SEARCH_TEXT_KEY = "searchText"
 
 /** The search text once typing pauses, only when it differs from the last one searched (initially empty), as on iOS. */
 @OptIn(FlowPreview::class)

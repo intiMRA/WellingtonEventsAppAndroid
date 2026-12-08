@@ -6,6 +6,7 @@ import nz.wellingtonevents.app.network.AppJson
 import nz.wellingtonevents.app.network.Location
 import nz.wellingtonevents.app.network.PreferencesStore
 import nz.wellingtonevents.app.testing.FixedClock
+import nz.wellingtonevents.app.testing.failingStore
 import nz.wellingtonevents.app.testing.testStore
 import nz.wellingtonevents.app.utils.cacheDayString
 import nz.wellingtonevents.app.testing.runCatchingSuspend
@@ -33,6 +34,13 @@ class DefaultBurgerRepositoryTest {
         store = store,
         clock = FixedClock,
     )
+
+    @Test
+    fun storageFailureIsReportedAsStorageError() = runTest {
+        val error = runCatchingSuspend { repository(failingStore()).fetchBurgers() }
+
+        assertTrue(error is BurgerRepositoryError.Storage)
+    }
 
     @Test
     fun decodesBurgersAndDropsUnknownDietaryRequirements() {

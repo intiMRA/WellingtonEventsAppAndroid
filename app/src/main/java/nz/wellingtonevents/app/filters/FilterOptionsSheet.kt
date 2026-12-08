@@ -1,13 +1,11 @@
 package nz.wellingtonevents.app.filters
 
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.Text
@@ -28,6 +26,7 @@ import nz.wellingtonevents.app.designsystem.WellingtonEventsTheme
  */
 @Composable
 fun FilterOptionsSheet(
+    title: String,
     options: List<String>,
     initiallySelected: List<String>,
     onApply: (List<String>) -> Unit,
@@ -36,6 +35,7 @@ fun FilterOptionsSheet(
 ) {
     var selected by rememberSaveable { mutableStateOf(initiallySelected) }
     FilterSheet(
+        title = title,
         onDismiss = onDismiss,
         onApply = {
             if (selected.isNotEmpty()) onApply(selected)
@@ -66,19 +66,16 @@ private fun FilterOptionsList(
     }
 }
 
-/** A ticked-or-not row in a bottom sheet list, with a divider under it; the whole row toggles. */
+/** A ticked-or-not row in a bottom sheet list; the whole row toggles. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SheetCheckboxItem(text: String, checked: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier = modifier) {
-        ListItem(
-            headlineContent = { Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            leadingContent = { Checkbox(checked = checked, onCheckedChange = null) },
-            colors = ListItemDefaults.colors(containerColor = BottomSheetDefaults.ContainerColor),
-            modifier = Modifier.toggleable(value = checked, role = Role.Checkbox, onValueChange = { onToggle() }),
-        )
-        HorizontalDivider()
-    }
+    ListItem(
+        headlineContent = { Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        leadingContent = { Checkbox(checked = checked, onCheckedChange = null) },
+        colors = ListItemDefaults.colors(containerColor = BottomSheetDefaults.ContainerColor),
+        modifier = modifier.toggleable(value = checked, role = Role.Checkbox, onValueChange = { onToggle() }),
+    )
 }
 
 @Preview(name = "FilterOptionsList light")

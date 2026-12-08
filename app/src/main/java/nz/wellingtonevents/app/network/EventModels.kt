@@ -2,6 +2,12 @@ package nz.wellingtonevents.app.network
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonTransformingSerializer
 import java.time.LocalDateTime
 
 /** The events feed: events plus the filter values the scraper found. */
@@ -63,6 +69,13 @@ data class EventInfoDto(
     val displayDate: String,
     val url: String,
     val source: String,
-    val labels: List<String> = emptyList(),
+    @Serializable(with = LenientLabelsSerializer::class) val labels: List<String> = emptyList(),
     @SerialName("coordinates") val location: Location? = null,
 )
+
+/** As on iOS, `labels` that is null or isn't a list of strings decodes as no labels instead of failing the feed. */
+internal object LenientLabelsSerializer : JsonTransformingSerializer<List<String>>(ListSerializer(String.serializer())) {
+    override fun transformDeserialize(element: JsonElement): JsonElement =
+        (element as? JsonArray)?.takeIf { labels -> labels.all { it is JsonPrimitive && it.isString } }
+            ?: JsonArray(emptyList())
+}

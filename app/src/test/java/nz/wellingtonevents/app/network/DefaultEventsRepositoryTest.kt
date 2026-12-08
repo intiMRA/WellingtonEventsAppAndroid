@@ -8,6 +8,7 @@ import nz.wellingtonevents.app.network.EventsJsonFixture.event
 import nz.wellingtonevents.app.network.EventsJsonFixture.responseDto
 import nz.wellingtonevents.app.testing.FixedClock
 import nz.wellingtonevents.app.testing.runCatchingSuspend
+import nz.wellingtonevents.app.testing.failingStore
 import nz.wellingtonevents.app.testing.testStore
 import nz.wellingtonevents.app.utils.cacheDayString
 import org.junit.Assert.assertEquals
@@ -106,6 +107,20 @@ class DefaultEventsRepositoryTest {
         val error = runCatchingSuspend { repository.fetchEvents() }
 
         assertTrue(error is EventsRepositoryError.FailedToFetchResponse)
+    }
+
+    @Test
+    fun storageFailureIsReportedAsStorageError() = runTest {
+        val error = runCatchingSuspend { repository(failingStore()).fetchEvents() }
+
+        assertTrue(error is EventsRepositoryError.Storage)
+    }
+
+    @Test
+    fun cacheCheckStorageFailureIsReportedAsStorageError() = runTest {
+        val error = runCatchingSuspend { repository(failingStore()).canFetchFromCache() }
+
+        assertTrue(error is EventsRepositoryError.Storage)
     }
 
     @Test

@@ -5,9 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -72,16 +69,14 @@ fun EventsCard(
             IconToggleButton(checked = isInCalendar, onCheckedChange = { onCalendarTapped() }) {
                 Icon(
                     painter = painterResource(if (isInCalendar) R.drawable.ic_event_available else R.drawable.ic_event),
-                    contentDescription = stringResource(
-                        if (isInCalendar) R.string.a11y_remove_from_calendar else R.string.a11y_add_to_calendar,
-                    ),
+                    contentDescription = stringResource(R.string.a11y_in_calendar),
                 )
             }
             val url = shareableUrl(event.url)
             if (url != null) ShareButton(onClick = { onShareTapped(url) })
             if (onReportTapped != null) {
                 IconButton(onClick = onReportTapped) {
-                    Icon(Icons.Filled.Warning, contentDescription = stringResource(R.string.report_category))
+                    Icon(painterResource(R.drawable.ic_flag), contentDescription = stringResource(R.string.report_category))
                 }
             }
         }

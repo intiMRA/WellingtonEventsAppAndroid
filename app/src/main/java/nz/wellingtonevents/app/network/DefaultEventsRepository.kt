@@ -7,6 +7,7 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import nz.wellingtonevents.app.utils.cacheDayString
 import nz.wellingtonevents.app.utils.isCacheDayToday
+import java.io.IOException
 import java.time.Clock
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -28,7 +29,11 @@ class DefaultEventsRepository(
     private val eventListSerializer = ListSerializer(EventInfoDto.serializer())
 
     override suspend fun fetchEvents(): EventsResponse = withContext(decodingDispatcher) {
-        fetchEventsDecoding()
+        try {
+            fetchEventsDecoding()
+        } catch (e: IOException) {
+            throw EventsRepositoryError.Storage(e)
+        }
     }
 
     private suspend fun fetchEventsDecoding(): EventsResponse {
@@ -74,7 +79,11 @@ class DefaultEventsRepository(
     override suspend fun didDeleteFromCalendar(eventIds: List<String>) =
         remove(keys.calendar, eventIds, lenient = false)
 
-    override suspend fun canFetchFromCache(): Boolean = isCacheDayToday(store.getString(keys.date), clock)
+    override suspend fun canFetchFromCache(): Boolean = try {
+        isCacheDayToday(store.getString(keys.date), clock)
+    } catch (e: IOException) {
+        throw EventsRepositoryError.Storage(e)
+    }
 
     /** The cached feed, or null when there is none or it can't be read (a fresh fetch replaces it). */
     private suspend fun cachedResponse(): EventsResponse? {

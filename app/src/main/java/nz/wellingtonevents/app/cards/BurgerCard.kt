@@ -2,7 +2,6 @@ package nz.wellingtonevents.app.cards
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ElevatedCard
@@ -13,7 +12,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import nz.wellingtonevents.app.R
 import nz.wellingtonevents.app.burger.BurgerModel
@@ -61,15 +59,11 @@ fun BurgerCard(
                 DietaryIcons(requirements = burger.dietaryRequirements)
             }
             Text(text = burger.venue, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.small)) {
-                Text(
-                    text = stringResource(R.string.protein),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.onSurfaceVariant,
-                )
-                Text(text = burger.mainProtein, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-            }
+            Text(
+                text = stringResource(R.string.protein, burger.mainProtein),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant,
+            )
         }
         EditableActionRow(
             isFavourited = isFavourited,

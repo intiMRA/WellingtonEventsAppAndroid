@@ -1,5 +1,6 @@
 package nz.wellingtonevents.app.filters.map
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Job
@@ -19,6 +20,7 @@ import nz.wellingtonevents.app.filters.FilterChipModel
 import nz.wellingtonevents.app.filters.FilterId
 import nz.wellingtonevents.app.filters.QuickDateFilter
 import nz.wellingtonevents.app.filters.QuickDateType
+import nz.wellingtonevents.app.filters.SEARCH_TEXT_KEY
 import nz.wellingtonevents.app.filters.applying
 import nz.wellingtonevents.app.filters.clearing
 import nz.wellingtonevents.app.filters.datesChip
@@ -77,11 +79,8 @@ data class MapUiState(
     val cardsEvents: List<EventInfo>?
         get() = (route as? MapDestination.Cards)?.let { cards -> pins.firstOrNull { it.id == cards.pinId }?.events }
 
-    /** Dates, then Distance when location access is granted, as on iOS. */
-    fun chips(isLocationAuthorised: Boolean): List<FilterChipModel<FilterId>> = buildList {
-        add(selectedFilters.datesChip())
-        if (isLocationAuthorised) add(selectedFilters.distanceChip())
-    }
+    /** Dates, then Distance. */
+    val chips: List<FilterChipModel<FilterId>> get() = listOf(selectedFilters.datesChip(), selectedFilters.distanceChip())
 }
 
 /** Port of iOS `MapViewModel`: the feed's events as pins, with its own filters, starting on today's events. */
@@ -91,26 +90,50 @@ class MapViewModel(
     private val locationProvider: LocationProvider,
     private val distanceCalculator: DistanceCalculator,
     private val clock: Clock,
+    private val savedStateHandle: SavedStateHandle = SavedStateHandle(),
 ) : ViewModel() {
-    private val _uiState = MutableStateFlow(MapUiState(selectedFilters = listOf(QuickDateFilter(QuickDateType.Today, clock))))
+    private val _uiState = MutableStateFlow(
+        MapUiState(
+            searchText = savedStateHandle[SEARCH_TEXT_KEY] ?: "",
+            selectedFilters = listOf(QuickDateFilter(QuickDateType.Today, clock)),
+        ),
+    )
     val uiState: StateFlow<MapUiState> = _uiState.asStateFlow()
 
-    private val searchText = MutableStateFlow("")
+    private val searchText = MutableStateFlow(_uiState.value.searchText)
     private var allPins: List<MapPin> = emptyList()
     private var distanceJob: Job? = null
     private var fetchJob: Job? = null
+    private var hasLoaded = false
 
     init {
         viewModelScope.launch { searchText.debouncedSearch().collect(::didTypeSearch) }
+        launchFetch()
     }
 
-    /** Fetches the feed (today's cache when there is one) each time the map appears, as iOS's `.task` does. */
-    fun mapAppeared() {
+    /** When the map comes back, refetches only if nothing has loaded yet or the cache isn't from today. */
+    fun appBecameActive() {
+        viewModelScope.launch {
+            if (fetchJob?.isActive == true) return@launch
+            val isCacheFromToday = try {
+                repository.canFetchFromCache()
+            } catch (_: EventsRepositoryError) {
+                return@launch
+            }
+            if (!hasLoaded || !isCacheFromToday) launchFetch()
+        }
+    }
+
+    /** Fetches again after a failed fetch. */
+    fun retry() = launchFetch()
+
+    private fun launchFetch() {
         if (fetchJob?.isActive == true) return
         fetchJob = viewModelScope.launch { fetchEvents() }
     }
 
     fun onSearchTextChanged(text: String) {
+        savedStateHandle[SEARCH_TEXT_KEY] = text
         _uiState.update { it.copy(searchText = text) }
         searchText.value = text
     }
@@ -156,6 +179,8 @@ class MapViewModel(
 
     fun calendarAccessDenied() = showAlert(AlertMessage.CalendarDenied)
 
+    fun locationAccessDenied() = showAlert(AlertMessage.LocationDenied)
+
     /** A date was picked for [event] in the multiple-dates picker. */
     fun didPickCalendarDate(event: EventInfo, date: LocalDateTime) {
         resetRoute()
@@ -195,8 +220,10 @@ class MapViewModel(
     private suspend fun fetchEvents() {
         try {
             allPins = repository.fetchEvents().events.upcomingSorted().groupedByLocation()
+            hasLoaded = true
         } catch (_: EventsRepositoryError) {
-            // As on iOS, a failed fetch keeps the pins already shown; until one succeeds the map is empty.
+            // Offers a retry, unless a sheet or another message is up: a background refetch must not close it.
+            _uiState.update { if (it.route == null) it.copy(route = MapDestination.Alert(AlertMessage.RefreshFailed)) else it }
         }
         _uiState.update { it.copy(isLoading = false) }
         applyFilters(_uiState.value.selectedFilters)

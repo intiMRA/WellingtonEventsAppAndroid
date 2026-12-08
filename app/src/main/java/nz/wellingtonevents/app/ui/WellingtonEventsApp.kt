@@ -3,27 +3,24 @@ package nz.wellingtonevents.app.ui
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -73,9 +70,9 @@ data class MapEventDetails(val id: String)
 @Serializable
 data object FestivalsList
 
-/** A festival's events list: its feed is at [url], stored under [festivalId] (`"$id$name"`). */
+/** A festival's events list, titled [name]: its feed is at [url], stored under [festivalId] (`"$id$name"`). */
 @Serializable
-data class FestivalListing(val url: String, val festivalId: String)
+data class FestivalListing(val url: String, val festivalId: String, val name: String)
 
 /** An event's details, looked up by [id] in the festival listing below it on the stack. */
 @Serializable
@@ -97,13 +94,15 @@ enum class AppTab(@param:StringRes val title: Int, @param:DrawableRes val icon: 
 }
 
 /**
- * The app shell: a navigation bar over one navigation stack per tab, as iOS has a `NavigationStack` per tab.
- * Switching tabs keeps each tab's stack and screen state; Back on another tab's root returns to Events.
+ * The app shell: one navigation stack per tab, as iOS has a `NavigationStack` per tab, under a navigation bar
+ * on phones and beside a navigation rail on wider windows.
+ * Switching tabs keeps each tab's stack and screen state; Back on another tab's root returns to Events. Tapping
+ * the current tab goes back to its root, and on the Events root scrolls the list to the top.
  */
 @Composable
 fun WellingtonEventsApp(container: AppContainer) {
     val contentViewModel: ContentViewModel = viewModel(
-        factory = viewModelFactory { initializer { ContentViewModel(container.festivalsRepository) } },
+        factory = viewModelFactory { initializer { ContentViewModel(container.festivalsRepository, container.clock) } },
     )
     val tabs by contentViewModel.tabs.collectAsStateWithLifecycle()
     var selectedTab by rememberSaveable { mutableStateOf(AppTab.Events) }
@@ -112,33 +111,41 @@ fun WellingtonEventsApp(container: AppContainer) {
     val festivalsNavController = rememberNavController()
     val shownTab = selectedTab.takeIf { it in tabs } ?: AppTab.Events
     val tabStates = rememberSaveableStateHolder()
+    var eventsScrollToTopRequests by rememberSaveable { mutableIntStateOf(0) }
+    LifecycleResumeEffect(contentViewModel) {
+        contentViewModel.appBecameActive()
+        onPauseOrDispose {}
+    }
     CompositionLocalProvider(LocalActionsManager provides container.actionsManager) {
-        Scaffold(
-            bottomBar = {
-                NavigationBar {
-                    tabs.forEach { tab ->
-                        NavigationBarItem(
-                            selected = tab == shownTab,
-                            onClick = { selectedTab = tab },
-                            icon = { Icon(painterResource(tab.icon), contentDescription = null) },
-                            label = { Text(stringResource(tab.title)) },
-                        )
-                    }
+        NavigationSuiteScaffold(
+            navigationSuiteItems = {
+                tabs.forEach { tab ->
+                    item(
+                        selected = tab == shownTab,
+                        onClick = {
+                            if (tab != shownTab) {
+                                selectedTab = tab
+                            } else {
+                                val wasPopped = when (tab) {
+                                    AppTab.Events -> eventsNavController.popBackStack<EventsList>(inclusive = false)
+                                    AppTab.Map -> mapNavController.popBackStack<EventsMap>(inclusive = false)
+                                    AppTab.Festivals -> festivalsNavController.popBackStack<FestivalsList>(inclusive = false)
+                                }
+                                if (!wasPopped && tab == AppTab.Events) eventsScrollToTopRequests++
+                            }
+                        },
+                        icon = { Icon(painterResource(tab.icon), contentDescription = null) },
+                        label = { Text(stringResource(tab.title)) },
+                    )
                 }
             },
-        ) { padding ->
+        ) {
             BackHandler(enabled = shownTab != AppTab.Events) { selectedTab = AppTab.Events }
-            Box(
-                modifier = Modifier
-                    .padding(padding)
-                    .consumeWindowInsets(padding),
-            ) {
-                tabStates.SaveableStateProvider(shownTab) {
-                    when (shownTab) {
-                        AppTab.Events -> EventsTab(eventsNavController, container)
-                        AppTab.Map -> MapTab(mapNavController, container)
-                        AppTab.Festivals -> FestivalsTab(festivalsNavController, container)
-                    }
+            tabStates.SaveableStateProvider(shownTab) {
+                when (shownTab) {
+                    AppTab.Events -> EventsTab(eventsNavController, container, eventsScrollToTopRequests)
+                    AppTab.Map -> MapTab(mapNavController, container)
+                    AppTab.Festivals -> FestivalsTab(festivalsNavController, container)
                 }
             }
         }
@@ -146,7 +153,7 @@ fun WellingtonEventsApp(container: AppContainer) {
 }
 
 @Composable
-private fun EventsTab(navController: NavHostController, container: AppContainer) {
+private fun EventsTab(navController: NavHostController, container: AppContainer, scrollToTopRequests: Int) {
     NavHost(navController = navController, startDestination = EventsList) {
         composable<EventsList> {
             val viewModel: ListViewModel = viewModel(factory = listViewModelFactory(container))
@@ -154,6 +161,7 @@ private fun EventsTab(navController: NavHostController, container: AppContainer)
                 viewModel = viewModel,
                 repository = container.eventsRepository,
                 onEventTapped = { navController.navigate(EventDetails(it.id)) },
+                scrollToTopRequests = scrollToTopRequests,
             )
         }
         composable<EventDetails> { entry ->
@@ -203,7 +211,7 @@ private fun FestivalsTab(navController: NavHostController, container: AppContain
                     when (row) {
                         FestivalRow.Burgers -> navController.navigate(Burgers)
                         is FestivalRow.Listing -> navController.navigate(
-                            FestivalListing(url = row.festival.url, festivalId = row.festival.storageId),
+                            FestivalListing(url = row.festival.url, festivalId = row.festival.storageId, name = row.festival.name),
                         )
                     }
                 },
@@ -239,6 +247,7 @@ private fun FestivalsTab(navController: NavHostController, container: AppContain
                     repository = feed.repository,
                     onEventTapped = { navController.navigate(FestivalEventDetails(it.id)) },
                     onBack = { navController.popBackStack() },
+                    title = route.name,
                 )
             }
         }
@@ -309,6 +318,7 @@ private fun burgerListViewModelFactory(container: AppContainer) = viewModelFacto
             actionsManager = container.burgerActionsManager,
             locationProvider = container.locationProvider,
             distanceCalculator = container.distanceCalculator,
+            savedStateHandle = createSavedStateHandle(),
         )
     }
 }
@@ -325,6 +335,7 @@ private fun listViewModelFactory(
             locationProvider = container.locationProvider,
             distanceCalculator = container.distanceCalculator,
             clock = container.clock,
+            savedStateHandle = createSavedStateHandle(),
         )
     }
 }
@@ -337,6 +348,7 @@ private fun mapViewModelFactory(container: AppContainer) = viewModelFactory {
             locationProvider = container.locationProvider,
             distanceCalculator = container.distanceCalculator,
             clock = container.clock,
+            savedStateHandle = createSavedStateHandle(),
         )
     }
 }

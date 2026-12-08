@@ -26,7 +26,7 @@ import java.time.Clock
 import java.time.LocalDateTime
 
 sealed interface EventDetailsDestination {
-    data class WebView(val url: String) : EventDetailsDestination
+    data class WebPage(val url: String) : EventDetailsDestination
 
     /** The date picker for an event with several dates. */
     data object CalendarDates : EventDetailsDestination
@@ -113,10 +113,13 @@ class EventDetailsViewModel(
     }
 
     /** iOS `showWebView`: nothing when the event's URL isn't a web URL. */
-    fun showWebView() {
+    fun showWebPage() {
         val url = shareableUrl(event.url) ?: return
-        route(EventDetailsDestination.WebView(url))
+        route(EventDetailsDestination.WebPage(url))
     }
+
+    /** The page opened, or no installed app could open it. */
+    fun webPageFinished(opened: Boolean) = if (opened) resetRoute() else showAlert(AlertMessage.OpenWebPageFailed)
 
     fun showErrorAlert(message: AlertMessage) = showAlert(message)
 

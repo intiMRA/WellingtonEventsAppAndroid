@@ -13,7 +13,7 @@ import nz.wellingtonevents.app.burger.BurgerModel
 import nz.wellingtonevents.app.utils.shareableUrl
 
 sealed interface BurgerDetailsDestination {
-    data class WebView(val url: String) : BurgerDetailsDestination
+    data class WebPage(val url: String) : BurgerDetailsDestination
 
     /** A snackbar message; the screen calls [BurgerDetailsViewModel.resetRoute] once it has been shown. */
     data class Alert(val message: AlertMessage) : BurgerDetailsDestination
@@ -64,10 +64,13 @@ class BurgerDetailsViewModel(
     }
 
     /** iOS `showWebView`: nothing when the burger's URL isn't a web URL. */
-    fun showWebView() {
+    fun showWebPage() {
         val url = shareableUrl(burger.url) ?: return
-        _route.value = BurgerDetailsDestination.WebView(url)
+        _route.value = BurgerDetailsDestination.WebPage(url)
     }
+
+    /** The page opened, or no installed app could open it. */
+    fun webPageFinished(opened: Boolean) = if (opened) resetRoute() else showErrorAlert(AlertMessage.OpenWebPageFailed)
 
     fun showErrorAlert(message: AlertMessage) {
         _route.value = BurgerDetailsDestination.Alert(message)

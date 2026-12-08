@@ -99,8 +99,8 @@ class ActionsManager(
 
     /**
      * Loads the saved favourites and calendar events, and deletes stored ones that are no longer in
-     * [events]. With an empty feed nothing is deleted or loaded. As on iOS, the in-memory state is the
-     * list loaded before the stale entries were deleted, and unreadable lists load as empty.
+     * [events], from storage and from memory. With an empty feed nothing is deleted or loaded, and
+     * unreadable lists load as empty.
      */
     suspend fun setUp(events: List<EventInfo>) {
         val favourites = loadOrEmpty { repository.retrieveFavorites() }
@@ -109,8 +109,8 @@ class ActionsManager(
         val feedIds = events.mapTo(HashSet()) { it.id }
         ignoringFailure { repository.deleteFromFavorites(favourites.map { it.id }.filterNot { it in feedIds }) }
         ignoringFailure { repository.didDeleteFromCalendar(calendar.map { it.id }.filterNot { it in feedIds }) }
-        _eventsInCalendar.value = calendar
-        _favourites.value = favourites
+        _eventsInCalendar.value = calendar.filter { it.id in feedIds }
+        _favourites.value = favourites.filter { it.id in feedIds }
     }
 
     private suspend fun attempt(failure: AlertMessage, onError: (AlertMessage) -> Unit, action: suspend () -> Unit): Boolean =

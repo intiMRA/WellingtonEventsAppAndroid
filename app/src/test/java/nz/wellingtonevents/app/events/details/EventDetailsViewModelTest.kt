@@ -114,28 +114,48 @@ class EventDetailsViewModelTest {
     }
 
     @Test
-    fun showWebViewSetsRoute() = runTest(main.testDispatcher) {
+    fun showWebPageSetsRoute() = runTest(main.testDispatcher) {
         val viewModel = viewModel()
 
-        viewModel.showWebView()
+        viewModel.showWebPage()
 
-        assertEquals(EventDetailsDestination.WebView("https://example.com/event"), viewModel.route)
+        assertEquals(EventDetailsDestination.WebPage("https://example.com/event"), viewModel.route)
     }
 
     @Test
-    fun showWebViewIgnoresAnInvalidUrl() = runTest(main.testDispatcher) {
+    fun showWebPageIgnoresAnInvalidUrl() = runTest(main.testDispatcher) {
         val viewModel = viewModel(makeEvent().copy(url = "not a url"))
 
-        viewModel.showWebView()
+        viewModel.showWebPage()
 
         assertNull(viewModel.route)
+    }
+
+    @Test
+    fun webPageThatOpenedClearsTheRoute() = runTest(main.testDispatcher) {
+        val viewModel = viewModel()
+        viewModel.showWebPage()
+
+        viewModel.webPageFinished(opened = true)
+
+        assertNull(viewModel.route)
+    }
+
+    @Test
+    fun webPageThatCouldNotOpenShowsAMessage() = runTest(main.testDispatcher) {
+        val viewModel = viewModel()
+        viewModel.showWebPage()
+
+        viewModel.webPageFinished(opened = false)
+
+        assertEquals(EventDetailsDestination.Alert(AlertMessage.OpenWebPageFailed), viewModel.route)
     }
 
     @Test
     fun resetRouteClearsRoute() = runTest(main.testDispatcher) {
         val viewModel = viewModel()
 
-        viewModel.showWebView()
+        viewModel.showWebPage()
         assertTrue(viewModel.route != null)
         viewModel.resetRoute()
         assertNull(viewModel.route)

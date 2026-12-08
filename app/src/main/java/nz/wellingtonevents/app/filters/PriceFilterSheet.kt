@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.tooling.preview.Preview
 import nz.wellingtonevents.app.R
 import nz.wellingtonevents.app.designsystem.WellingtonEventsTheme
@@ -38,6 +39,7 @@ fun PriceFilterSheet(
 ) {
     var selected by rememberSaveable { mutableDoubleStateOf(selectedPrice) }
     FilterSheet(
+        title = stringResource(R.string.price),
         onDismiss = onDismiss,
         onApply = { onApply(selected) },
         modifier = modifier,
@@ -60,12 +62,16 @@ private fun PriceFilterContent(selectedPrice: Double, min: Double, max: Double, 
     )
     Column {
         val sliderLabel = stringResource(R.string.price)
+        val sliderValue = formatNzd(selectedPrice, locale)
         Slider(
             value = selectedPrice.toFloat(),
             onValueChange = { onPriceChange(it.toDouble().toPriceStep(min, max)) },
             valueRange = min.toFloat()..maxOf(min, max).toFloat(),
             enabled = max > min,
-            modifier = Modifier.semantics { contentDescription = sliderLabel },
+            modifier = Modifier.semantics {
+                contentDescription = sliderLabel
+                stateDescription = sliderValue
+            },
         )
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(formatNzd(min, locale), style = MaterialTheme.typography.labelMedium)

@@ -14,6 +14,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -23,17 +24,21 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.launch
 import nz.wellingtonevents.app.R
 import nz.wellingtonevents.app.designsystem.Spacing
 
 /**
- * A filter sheet: [content] above Cancel and [applyText] (Apply Filters unless given). Both buttons slide the sheet away before
- * calling back, so the caller can drop the sheet from composition.
+ * A filter sheet: [title], then [content] above Cancel and [applyText] (Apply unless given). It opens fully, so
+ * the buttons are on screen. Both buttons slide the sheet away before calling back, so the caller can drop the
+ * sheet from composition.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FilterSheet(
+    title: String,
     onDismiss: () -> Unit,
     onApply: () -> Unit,
     modifier: Modifier = Modifier,
@@ -41,7 +46,7 @@ fun FilterSheet(
     applyText: String = stringResource(R.string.apply_filters),
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     val hideThen: (() -> Unit) -> Unit = { action ->
         scope.launch { sheetState.hide() }.invokeOnCompletion { action() }
@@ -51,6 +56,7 @@ fun FilterSheet(
             modifier = Modifier.padding(horizontal = Spacing.large).padding(bottom = Spacing.large),
             verticalArrangement = Arrangement.spacedBy(Spacing.large),
         ) {
+            Text(text = title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
             content()
             Row(
                 modifier = Modifier.fillMaxWidth(),

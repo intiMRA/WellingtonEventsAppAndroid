@@ -1,5 +1,6 @@
 package nz.wellingtonevents.app.burger.list
 
+import androidx.lifecycle.SavedStateHandle
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -13,9 +14,11 @@ import nz.wellingtonevents.app.burger.BurgerModel
 import nz.wellingtonevents.app.burger.BurgerRepositoryError
 import nz.wellingtonevents.app.calendar.CalendarEditRequest
 import nz.wellingtonevents.app.calendar.calendarDraft
+import nz.wellingtonevents.app.filters.BurgerDistanceFilter
 import nz.wellingtonevents.app.filters.BurgerFilterId
 import nz.wellingtonevents.app.filters.ChipTitle
 import nz.wellingtonevents.app.filters.FilterChipModel
+import nz.wellingtonevents.app.filters.selectedFilter
 import nz.wellingtonevents.app.network.Location
 import nz.wellingtonevents.app.testing.FakeBurgerRepository
 import nz.wellingtonevents.app.testing.FakeCalendarManager
@@ -33,6 +36,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import java.io.IOException
+import kotlin.time.Duration.Companion.seconds
 
 /** Loading, chips, sheets, favourites and the calendar on the burger list. */
 class BurgerListViewModelTest {
@@ -55,12 +59,12 @@ class BurgerListViewModelTest {
     private val BurgerListViewModel.route get() = uiState.value.route
 
     @Test
-    fun loadingLastsForTheFetchPlusTwoSeconds() = runTest(main.testDispatcher) {
+    fun firstLoadShowsLoadingForAtLeastTheMinimum() = runTest(main.testDispatcher) {
         val viewModel = viewModel()
         runCurrent()
         assertTrue(viewModel.uiState.value.isLoading)
 
-        advanceTimeBy(BurgerListViewModel.LOADING_DURATION.inWholeMilliseconds - 1)
+        advanceTimeBy(BurgerListViewModel.MINIMUM_LOADING_DURATION.inWholeMilliseconds - 1)
         assertTrue(viewModel.uiState.value.isLoading)
 
         advanceTimeBy(2)
@@ -68,30 +72,45 @@ class BurgerListViewModelTest {
     }
 
     @Test
-    fun failedFetchShowsNoBurgersAndNoMessage() = runTest(main.testDispatcher) {
+    fun failedRefreshKeepsTheBurgersAndOffersARetry() = runTest(main.testDispatcher) {
         val viewModel = loadedViewModel(testBurger(id = "1"))
         repository.fetchFailure = BurgerRepositoryError.FailedToFetchResponse(IOException("offline"))
 
         viewModel.refresh()
         advanceUntilIdle()
 
-        assertEquals(emptyList<String>(), viewModel.burgerIds)
-        assertNull(viewModel.route)
+        assertEquals(listOf("1"), viewModel.burgerIds)
+        assertEquals(BurgerListDestination.Alert(AlertMessage.RefreshFailed), viewModel.route)
         assertFalse(viewModel.uiState.value.isRefreshing)
     }
 
     @Test
-    fun refreshClearsTheFilters() = runTest(main.testDispatcher) {
-        val viewModel = loadedViewModel(testBurger(id = "1", sidesIncluded = true), testBurger(id = "2"))
-        viewModel.onChipTapped(BurgerFilterId.SidesIncluded)
+    fun failedFirstLoadIsMarkedAsFailedUntilARetryWorks() = runTest(main.testDispatcher) {
+        repository.fetchFailure = BurgerRepositoryError.FailedToFetchResponse(IOException("offline"))
+        val viewModel = viewModel().also { advanceUntilIdle() }
+        assertTrue(viewModel.uiState.value.loadFailed)
+        assertNull(viewModel.route)
 
-        viewModel.refresh()
-        runCurrent()
-        assertTrue(viewModel.uiState.value.isRefreshing)
+        repository.fetchFailure = null
+        repository.response = burgerResponse(listOf(testBurger(id = "1")))
+        viewModel.retry()
         advanceUntilIdle()
 
-        assertEquals(emptyList<Any>(), viewModel.uiState.value.selectedFilters)
-        assertEquals(listOf("1", "2"), viewModel.burgerIds)
+        assertFalse(viewModel.uiState.value.loadFailed)
+        assertEquals(listOf("1"), viewModel.burgerIds)
+    }
+
+    @Test
+    fun refreshKeepsTheFiltersAndAppliesThemToTheNewBurgers() = runTest(main.testDispatcher) {
+        val viewModel = loadedViewModel(testBurger(id = "1", sidesIncluded = true), testBurger(id = "2"))
+        viewModel.onChipTapped(BurgerFilterId.SidesIncluded)
+        repository.response = burgerResponse(listOf(testBurger(id = "3"), testBurger(id = "4", sidesIncluded = true)))
+
+        viewModel.refresh()
+        advanceUntilIdle()
+
+        assertEquals(1, viewModel.uiState.value.selectedFilters.size)
+        assertEquals(listOf("4"), viewModel.burgerIds)
     }
 
     @Test
@@ -107,15 +126,53 @@ class BurgerListViewModelTest {
     }
 
     @Test
-    fun chipsFollowIosOrderAndHideDistanceWithoutLocation() = runTest(main.testDispatcher) {
+    fun locationAccessDeniedPointsToSettings() = runTest(main.testDispatcher) {
         val viewModel = loadedViewModel(testBurger())
 
-        val ids = viewModel.uiState.value.chips(isLocationAuthorised = false).map { it.id }
+        viewModel.locationAccessDenied()
+
+        assertEquals(BurgerListDestination.Alert(AlertMessage.LocationDenied), viewModel.route)
+    }
+
+    @Test
+    fun searchTextIsRestoredFromSavedStateAndApplied() = runTest(main.testDispatcher) {
+        repository.response = burgerResponse(listOf(testBurger(id = "1", name = "Wagyu Stack"), testBurger(id = "2", name = "Tofu Tower")))
+        val savedState = SavedStateHandle()
+        BurgerListViewModel(repository, actionsManager, locationProvider, LatitudeKmCalculator, savedStateHandle = savedState)
+            .onSearchTextChanged("Wagyu")
+
+        val restored = BurgerListViewModel(repository, actionsManager, locationProvider, LatitudeKmCalculator, savedStateHandle = savedState)
+        advanceUntilIdle()
+
+        assertEquals("Wagyu", restored.uiState.value.searchText)
+        assertEquals(listOf("1"), restored.burgerIds)
+    }
+
+    @Test
+    fun failedRefreshLeavesAnOpenSheetAlone() = runTest(main.testDispatcher) {
+        val viewModel = loadedViewModel(testBurger(id = "1"))
+        viewModel.onChipTapped(BurgerFilterId.Distance)
+        val sheet = viewModel.route
+        assertTrue(sheet is BurgerListDestination.Distance)
+        repository.fetchFailure = BurgerRepositoryError.FailedToFetchResponse(IOException("offline"))
+
+        viewModel.refresh()
+        advanceUntilIdle()
+
+        assertEquals(sheet, viewModel.route)
+    }
+
+    @Test
+    fun chipsFollowIosOrder() = runTest(main.testDispatcher) {
+        val viewModel = loadedViewModel(testBurger())
+
+        val ids = viewModel.uiState.value.chips.map { it.id }
 
         assertEquals(
             listOf(
                 BurgerFilterId.DietaryRestrictions,
                 BurgerFilterId.Protein,
+                BurgerFilterId.Distance,
                 BurgerFilterId.Price,
                 BurgerFilterId.BeerMatches,
                 BurgerFilterId.SidesIncluded,
@@ -136,14 +193,14 @@ class BurgerListViewModelTest {
 
         assertEquals(
             listOf(
-                FilterChipModel(BurgerFilterId.DietaryRestrictions, ChipTitle.Single(R.string.chip_restriction_value, "Gluten Free Available"), true, hasOptions = true),
-                FilterChipModel(BurgerFilterId.Protein, ChipTitle.Count(R.string.chip_proteins_selected, 2), true, hasOptions = true),
+                FilterChipModel(BurgerFilterId.DietaryRestrictions, ChipTitle.Single("Gluten Free Available"), true, hasOptions = true),
+                FilterChipModel(BurgerFilterId.Protein, ChipTitle.Count(R.string.proteins, 2), true, hasOptions = true),
                 FilterChipModel(BurgerFilterId.Distance, ChipTitle.Distance(37), true, hasOptions = true),
                 FilterChipModel(BurgerFilterId.Price, ChipTitle.MaxPrice(22.5), true, hasOptions = true),
                 FilterChipModel(BurgerFilterId.BeerMatches, ChipTitle.Plain(R.string.beers), false, hasOptions = true),
                 FilterChipModel(BurgerFilterId.SidesIncluded, ChipTitle.Plain(R.string.with_sides_2), false, hasOptions = false),
             ),
-            viewModel.uiState.value.chips(isLocationAuthorised = true),
+            viewModel.uiState.value.chips,
         )
     }
 
@@ -187,6 +244,19 @@ class BurgerListViewModelTest {
         viewModel.onChipTapped(BurgerFilterId.Price)
 
         assertEquals(BurgerListDestination.Price(selectedPrice = 0.0, min = 0.0, max = 0.0), viewModel.route)
+    }
+
+    @Test
+    fun refreshKeepsADistanceStillWaitingForALocation() = runTest(main.testDispatcher) {
+        val viewModel = loadedViewModel(testBurger())
+        locationProvider.delay = 10.seconds
+
+        viewModel.didSelectDistance(5.0)
+        runCurrent()
+        viewModel.refresh()
+        advanceUntilIdle()
+
+        assertEquals(5.0, viewModel.uiState.value.selectedFilters.selectedFilter<BurgerDistanceFilter>()?.distanceKm)
     }
 
     @Test

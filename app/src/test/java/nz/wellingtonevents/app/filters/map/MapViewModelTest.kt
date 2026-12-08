@@ -1,5 +1,6 @@
 package nz.wellingtonevents.app.filters.map
 
+import androidx.lifecycle.SavedStateHandle
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -57,10 +58,7 @@ class MapViewModelTest {
 
     private fun TestScope.loadedViewModel(vararg events: EventInfo): MapViewModel {
         repository.response = EventsResponse(events.toList(), filters = null)
-        return viewModel().also {
-            it.mapAppeared()
-            advanceUntilIdle()
-        }
+        return viewModel().also { advanceUntilIdle() }
     }
 
     private fun MapViewModel.pinnedIds(): List<List<String>> = uiState.value.pins.map { pin -> pin.events.map { it.id } }
@@ -75,7 +73,7 @@ class MapViewModelTest {
         assertEquals(listOf(listOf("today")), viewModel.pinnedIds())
         assertEquals(
             FilterChipModel(FilterId.Date, ChipTitle.QuickDate(QuickDateType.Today), isSelected = true, hasOptions = true),
-            viewModel.uiState.value.chips(isLocationAuthorised = false).single(),
+            viewModel.uiState.value.chips.first(),
         )
     }
 
@@ -84,7 +82,6 @@ class MapViewModelTest {
         repository.response = EventsResponse(listOf(testEvent("1", dates = listOf(today))), filters = null)
         val viewModel = viewModel()
 
-        viewModel.mapAppeared()
         assertTrue(viewModel.uiState.value.isLoading)
         advanceUntilIdle()
         assertFalse(viewModel.uiState.value.isLoading)
@@ -118,25 +115,103 @@ class MapViewModelTest {
     }
 
     @Test
-    fun failedFetchLeavesTheMapEmpty() = runTest(main.testDispatcher) {
+    fun failedFetchLeavesTheMapEmptyAndOffersARetry() = runTest(main.testDispatcher) {
         repository.fetchFails = true
         val viewModel = viewModel()
-        viewModel.mapAppeared()
         advanceUntilIdle()
 
         assertFalse(viewModel.uiState.value.isLoading)
         assertTrue(viewModel.uiState.value.pins.isEmpty())
+        assertEquals(MapDestination.Alert(AlertMessage.RefreshFailed), viewModel.uiState.value.route)
     }
 
     @Test
-    fun appearingAgainRefetchesAndKeepsTheFilters() = runTest(main.testDispatcher) {
+    fun retryAfterAFailedFetchPinsTheEvents() = runTest(main.testDispatcher) {
+        repository.fetchFails = true
+        val viewModel = viewModel()
+        advanceUntilIdle()
+        repository.fetchFails = false
+        repository.response = EventsResponse(listOf(testEvent("1", dates = listOf(today), location = tePapa)), filters = null)
+
+        viewModel.retry()
+        advanceUntilIdle()
+
+        assertEquals(listOf(listOf("1")), viewModel.pinnedIds())
+    }
+
+    @Test
+    fun comingBackWithTodaysCacheDoesNotRefetch() = runTest(main.testDispatcher) {
+        val viewModel = loadedViewModel(testEvent("1", dates = listOf(today), location = tePapa))
+        repository.cacheIsToday = true
+
+        viewModel.appBecameActive()
+        advanceUntilIdle()
+
+        assertEquals(1, repository.fetchCount)
+    }
+
+    @Test
+    fun comingBackWithAStaleCacheRefetches() = runTest(main.testDispatcher) {
+        val viewModel = loadedViewModel(testEvent("1", dates = listOf(today), location = tePapa))
+
+        viewModel.appBecameActive()
+        advanceUntilIdle()
+
+        assertEquals(2, repository.fetchCount)
+    }
+
+    @Test
+    fun searchTextIsRestoredFromSavedStateAndApplied() = runTest(main.testDispatcher) {
+        repository.response = EventsResponse(
+            listOf(
+                testEvent("1", name = "Jazz Night", dates = listOf(today), location = tePapa),
+                testEvent("2", name = "Rock Show", dates = listOf(today), location = cubaStreet),
+            ),
+            filters = null,
+        )
+        val savedState = SavedStateHandle()
+        MapViewModel(repository, actionsManager, locationProvider, LatitudeKmCalculator, FixedClock, savedState).onSearchTextChanged("Jazz")
+
+        val restored = MapViewModel(repository, actionsManager, locationProvider, LatitudeKmCalculator, FixedClock, savedState)
+        advanceUntilIdle()
+
+        assertEquals("Jazz", restored.uiState.value.searchText)
+        assertEquals(listOf(listOf("1")), restored.pinnedIds())
+    }
+
+    @Test
+    fun failedRefetchLeavesAnOpenSheetAlone() = runTest(main.testDispatcher) {
+        val viewModel = loadedViewModel(testEvent("1", dates = listOf(today), location = tePapa))
+        viewModel.onChipTapped(FilterId.Date)
+        val sheet = viewModel.uiState.value.route
+        assertTrue(sheet is MapDestination.Dates)
+        repository.fetchFails = true
+
+        viewModel.appBecameActive()
+        advanceUntilIdle()
+
+        assertEquals(sheet, viewModel.uiState.value.route)
+    }
+
+    @Test
+    fun locationAccessDeniedPointsToSettings() = runTest(main.testDispatcher) {
+        val viewModel = loadedViewModel()
+
+        viewModel.locationAccessDenied()
+
+        assertEquals(MapDestination.Alert(AlertMessage.LocationDenied), viewModel.uiState.value.route)
+    }
+
+    @Test
+    fun comingBackAfterAFailedFetchRefetchesAndKeepsTheFilters() = runTest(main.testDispatcher) {
         repository.fetchFails = true
         val viewModel = loadedViewModel()
         viewModel.clearFilters(listOf(FilterId.Date))
         repository.fetchFails = false
         repository.response = EventsResponse(listOf(testEvent("1", dates = listOf(Tomorrow), location = tePapa)), filters = null)
+        repository.cacheIsToday = true
 
-        viewModel.mapAppeared()
+        viewModel.appBecameActive()
         advanceUntilIdle()
 
         assertEquals(listOf(listOf("1")), viewModel.pinnedIds())
@@ -209,9 +284,8 @@ class MapViewModelTest {
         assertEquals(listOf(listOf("near")), viewModel.pinnedIds())
         assertEquals(
             FilterChipModel(FilterId.Distance, ChipTitle.Distance(5), isSelected = true, hasOptions = true),
-            viewModel.uiState.value.chips(isLocationAuthorised = true).last(),
+            viewModel.uiState.value.chips.last(),
         )
-        assertEquals(1, viewModel.uiState.value.chips(isLocationAuthorised = false).size)
     }
 
     @Test
@@ -225,12 +299,12 @@ class MapViewModelTest {
     }
 
     @Test
-    fun unauthorisedMapShowsOnlyTheDatesChip() = runTest(main.testDispatcher) {
+    fun chipsAreDatesThenDistance() = runTest(main.testDispatcher) {
         val viewModel = loadedViewModel()
 
         val plainDistance = FilterChipModel(FilterId.Distance, ChipTitle.Plain(R.string.distance), isSelected = false, hasOptions = true)
-        assertEquals(listOf(FilterId.Date), viewModel.uiState.value.chips(isLocationAuthorised = false).map { it.id })
-        assertEquals(plainDistance, viewModel.uiState.value.chips(isLocationAuthorised = true).last())
+        assertEquals(listOf(FilterId.Date, FilterId.Distance), viewModel.uiState.value.chips.map { it.id })
+        assertEquals(plainDistance, viewModel.uiState.value.chips.last())
     }
 
     @Test

@@ -6,6 +6,7 @@ import nz.wellingtonevents.app.network.AppJson
 import nz.wellingtonevents.app.network.PreferencesStore
 import nz.wellingtonevents.app.utils.cacheDayString
 import nz.wellingtonevents.app.utils.isCacheDayToday
+import java.io.IOException
 import java.time.Clock
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -28,11 +29,15 @@ fun interface BurgerRemoteSource {
 sealed class BurgerRepositoryError(message: String, cause: Throwable) : Exception(message, cause) {
     /** The network or the feed's decoding failed. */
     class FailedToFetchResponse(cause: Throwable) : BurgerRepositoryError("Couldn't fetch burgers", cause)
+
+    /** The device storage failed while reading or writing the cached burgers. */
+    class Storage(cause: Throwable) : BurgerRepositoryError("Couldn't access stored burgers", cause)
 }
 
 /**
  * Port of iOS `BurgerRepository`. Unlike the events repository it has no stale-cache fallback:
- * fetch failures reach the caller as [BurgerRepositoryError.FailedToFetchResponse], as on iOS.
+ * fetch failures reach the caller as [BurgerRepositoryError.FailedToFetchResponse], as on iOS, and
+ * storage failures as [BurgerRepositoryError.Storage].
  */
 class DefaultBurgerRepository(
     private val remote: BurgerRemoteSource,
@@ -42,7 +47,13 @@ class DefaultBurgerRepository(
 ) : BurgerRepository {
     private val burgerListSerializer = ListSerializer(BurgerModel.serializer())
 
-    override suspend fun fetchBurgers(): BurgerResponse {
+    override suspend fun fetchBurgers(): BurgerResponse = try {
+        fetchCachingBurgers()
+    } catch (e: IOException) {
+        throw BurgerRepositoryError.Storage(e)
+    }
+
+    private suspend fun fetchCachingBurgers(): BurgerResponse {
         if (isCacheDayToday(store.getString(CACHE_DATE_KEY), clock)) cachedResponse()?.let { return it }
         val response = try {
             remote.fetchBurgers()
