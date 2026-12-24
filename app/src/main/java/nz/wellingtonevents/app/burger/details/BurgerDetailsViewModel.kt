@@ -63,9 +63,9 @@ class BurgerDetailsViewModel(
         }
     }
 
-    /** iOS `showWebView`: nothing when the burger's URL isn't a web URL. */
+    /** iOS `showWebView`; a burger whose URL isn't a web URL shows the couldn't-open message. */
     fun showWebPage() {
-        val url = shareableUrl(burger.url) ?: return
+        val url = shareableUrl(burger.url) ?: return showErrorAlert(AlertMessage.OpenWebPageFailed)
         _route.value = BurgerDetailsDestination.WebPage(url)
     }
 

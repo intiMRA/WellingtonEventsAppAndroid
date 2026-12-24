@@ -112,9 +112,9 @@ class EventDetailsViewModel(
         }
     }
 
-    /** iOS `showWebView`: nothing when the event's URL isn't a web URL. */
+    /** iOS `showWebView`; an event whose URL isn't a web URL shows the couldn't-open message. */
     fun showWebPage() {
-        val url = shareableUrl(event.url) ?: return
+        val url = shareableUrl(event.url) ?: return showAlert(AlertMessage.OpenWebPageFailed)
         route(EventDetailsDestination.WebPage(url))
     }
 

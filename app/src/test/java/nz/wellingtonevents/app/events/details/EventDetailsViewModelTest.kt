@@ -123,12 +123,12 @@ class EventDetailsViewModelTest {
     }
 
     @Test
-    fun showWebPageIgnoresAnInvalidUrl() = runTest(main.testDispatcher) {
+    fun showWebPageWithAnInvalidUrlShowsAMessage() = runTest(main.testDispatcher) {
         val viewModel = viewModel(makeEvent().copy(url = "not a url"))
 
         viewModel.showWebPage()
 
-        assertNull(viewModel.route)
+        assertEquals(EventDetailsDestination.Alert(AlertMessage.OpenWebPageFailed), viewModel.route)
     }
 
     @Test

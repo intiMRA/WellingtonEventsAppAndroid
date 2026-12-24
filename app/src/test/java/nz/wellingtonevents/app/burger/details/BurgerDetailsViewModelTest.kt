@@ -48,12 +48,12 @@ class BurgerDetailsViewModelTest {
     }
 
     @Test
-    fun showWebPageDoesNothingWithoutAWebUrl() = runTest(main.testDispatcher) {
+    fun showWebPageWithoutAWebUrlShowsAMessage() = runTest(main.testDispatcher) {
         val viewModel = BurgerDetailsViewModel(burger.copy(url = "not a url"), actionsManager)
 
         viewModel.showWebPage()
 
-        assertNull(viewModel.route.value)
+        assertEquals(BurgerDetailsDestination.Alert(AlertMessage.OpenWebPageFailed), viewModel.route.value)
     }
 
     @Test

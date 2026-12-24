@@ -23,6 +23,7 @@ import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -116,8 +117,14 @@ fun MapRoute(viewModel: MapViewModel, onEventTapped: (EventInfo) -> Unit, modifi
         if (granted) viewModel.onCalendarTapped(event) else viewModel.calendarAccessDenied()
     }
     val context = LocalContext.current
+    var recentreRequests by rememberSaveable { mutableIntStateOf(0) }
     val locationAccess = rememberLocationAccess(
-        onGranted = { reason -> if (reason == LocationReason.DistanceFilter) viewModel.onChipTapped(FilterId.Distance) },
+        onGranted = { reason ->
+            when (reason) {
+                LocationReason.DistanceFilter -> viewModel.onChipTapped(FilterId.Distance)
+                LocationReason.MyLocation -> recentreRequests++
+            }
+        },
         onDeniedForGood = viewModel::locationAccessDenied,
     )
     LifecycleResumeEffect(viewModel) {
@@ -129,6 +136,7 @@ fun MapRoute(viewModel: MapViewModel, onEventTapped: (EventInfo) -> Unit, modifi
         favouriteIds = favouriteIds,
         calendarIds = calendarIds,
         isLocationAuthorised = rememberHasLocationPermission(),
+        recentreRequests = recentreRequests,
         actions = MapActions(
             onEventTapped = onEventTapped,
             onGroupPinTapped = viewModel::didTapGroupPin,
@@ -175,7 +183,8 @@ data class MapActions(
 
 /**
  * The map of events: top app bar, then the map under the search field and the Dates (and Distance) chips.
- * A single event's pin opens it; a group's opens its cards.
+ * A single event's pin opens it; a group's opens its cards. The map centres on the user each time
+ * [recentreRequests] goes up, once there is a fix.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -184,6 +193,7 @@ fun MapScreen(
     favouriteIds: Set<String>,
     calendarIds: Set<String>,
     isLocationAuthorised: Boolean,
+    recentreRequests: Int,
     actions: MapActions,
     modifier: Modifier = Modifier,
 ) {
@@ -215,6 +225,7 @@ fun MapScreen(
             EventsMap(
                 pins = state.pins,
                 isLocationAuthorised = isLocationAuthorised,
+                recentreRequests = recentreRequests,
                 onLocationRequested = actions.onLocationRequested,
                 onPinTapped = { pin ->
                     val event = pin.events.singleOrNull()
@@ -319,6 +330,7 @@ private fun CardsSheet(events: List<EventInfo>, favouriteIds: Set<String>, calen
 private fun EventsMap(
     pins: List<MapPin>,
     isLocationAuthorised: Boolean,
+    recentreRequests: Int,
     onLocationRequested: () -> Unit,
     onPinTapped: (MapPin) -> Unit,
     onMapTouched: () -> Unit,
@@ -395,6 +407,12 @@ private fun EventsMap(
             if (mapState.cameraMoveReason != CameraMoveReason.Gesture) {
                 mapState.setCameraPosition(CameraPosition(center = userPosition, zoom = zoom))
             }
+        }
+        var handledRecentreRequests by rememberSaveable { mutableIntStateOf(recentreRequests) }
+        LaunchedEffect(recentreRequests, userPosition != null) {
+            if (recentreRequests == handledRecentreRequests || userPosition == null) return@LaunchedEffect
+            handledRecentreRequests = recentreRequests
+            mapState.animateCamera(CameraUpdate(center = userPosition, zoom = zoom))
         }
         val currentOnMapTouched by rememberUpdatedState(onMapTouched)
         LaunchedEffect(mapState.cameraMoveReason) {
@@ -492,6 +510,7 @@ private fun MapScreenPreview() {
     WellingtonEventsTheme {
         MapScreen(
             state = MapUiState(isLoading = true),
+            recentreRequests = 0,
             favouriteIds = emptySet(),
             calendarIds = emptySet(),
             isLocationAuthorised = true,

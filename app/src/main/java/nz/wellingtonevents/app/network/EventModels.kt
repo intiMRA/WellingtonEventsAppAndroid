@@ -46,9 +46,9 @@ data class EventInfo(
     val location: Location?,
 )
 
-/** Events that still have a date, sorted by their first date, as the iOS list shows them. */
+/** Events that still have a date, one per id, sorted by their first date, as the iOS list shows them. */
 fun List<EventInfo>.upcomingSorted(): List<EventInfo> =
-    filter { it.dates.isNotEmpty() }.sortedBy { it.dates.first() }
+    filter { it.dates.isNotEmpty() }.distinctBy { it.id }.sortedBy { it.dates.first() }
 
 /** The feed's wire format for [EventsResponse]; also the cache format. */
 @Serializable

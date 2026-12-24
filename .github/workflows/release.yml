@@ -32,12 +32,13 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
-      - name: Restore the signing keystore
+      - name: Check the secrets and restore the signing keystore
         run: |
           for name in WELLY_RELEASE_KEYSTORE_BASE64 ORG_GRADLE_PROJECT_wellyReleaseStorePassword \
-              ORG_GRADLE_PROJECT_wellyReleaseKeyAlias ORG_GRADLE_PROJECT_wellyReleaseKeyPassword; do
+              ORG_GRADLE_PROJECT_wellyReleaseKeyAlias ORG_GRADLE_PROJECT_wellyReleaseKeyPassword \
+              ORG_GRADLE_PROJECT_categoryReportUrl ORG_GRADLE_PROJECT_categoryReportToken; do
             if [[ -z "${!name}" ]]; then
-              echo "::error::Missing signing secret behind $name"
+              echo "::error::Missing secret behind $name"
               exit 1
             fi
           done

@@ -29,9 +29,14 @@ import nz.wellingtonevents.app.network.EventsStorageKeys
 import nz.wellingtonevents.app.network.PreferencesStore
 import nz.wellingtonevents.app.network.WellingtonEventsApi
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import java.time.Clock
+import java.time.Duration
+
+/** The request timeout of the iOS app's network layer. */
+private val REQUEST_TIMEOUT: Duration = Duration.ofSeconds(30)
 
 private val Context.appDataStore: DataStore<Preferences> by preferencesDataStore(name = "wellington_events")
 
@@ -45,6 +50,12 @@ class AppContainer(context: Context) {
 
     private val api: WellingtonEventsApi = Retrofit.Builder()
         .baseUrl(WellingtonEventsApi.BASE_URL)
+        .client(
+            OkHttpClient.Builder()
+                .connectTimeout(REQUEST_TIMEOUT)
+                .readTimeout(REQUEST_TIMEOUT)
+                .build(),
+        )
         .addConverterFactory(AppJson.asConverterFactory("application/json".toMediaType()))
         .build()
         .create(WellingtonEventsApi::class.java)

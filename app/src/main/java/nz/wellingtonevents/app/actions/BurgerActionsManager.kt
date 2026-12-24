@@ -80,7 +80,10 @@ class BurgerActionsManager(
                 } catch (_: CalendarError) {
                     return AlertMessage.EditCalendarFailed
                 }
-                if (current == request.entry) return null
+                if (current == request.entry) {
+                    _burgersInCalendar.update { it + burger.id }
+                    return null
+                }
                 current != null
             }
             is CalendarEditRequest.Insert -> calendarOrNull { calendarManager.findBurger(burger) } != null

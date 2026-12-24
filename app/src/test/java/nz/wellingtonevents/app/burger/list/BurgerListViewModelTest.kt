@@ -138,6 +138,24 @@ class BurgerListViewModelTest {
     }
 
     @Test
+    fun aBurgerListedTwiceShowsOnce() = runTest(main.testDispatcher) {
+        val viewModel = loadedViewModel(testBurger(id = "1"), testBurger(id = "1"), testBurger(id = "2"))
+
+        assertEquals(listOf("1", "2"), viewModel.burgerIds)
+    }
+
+    @Test
+    fun grantingCalendarAccessMarksTheBurgersAlreadyInTheCalendar() = runTest(main.testDispatcher) {
+        val viewModel = loadedViewModel(testBurger(id = "1"), testBurger(id = "2"))
+        calendarManager.burgerEntries["2"] = calendarEntry()
+
+        viewModel.calendarAccessGranted()
+        advanceUntilIdle()
+
+        assertEquals(setOf("2"), actionsManager.burgersInCalendar.value)
+    }
+
+    @Test
     fun loadingReadsFavouritesAndWhichBurgersAreInTheCalendar() = runTest(main.testDispatcher) {
         val favourite = testBurger(id = "1")
         repository.favourites += favourite

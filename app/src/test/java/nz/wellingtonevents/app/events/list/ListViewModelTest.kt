@@ -653,6 +653,22 @@ class ListViewModelTest {
     }
 
     @Test
+    fun optionChipListsARepeatedFeedValueOnce() = runTest(main.testDispatcher) {
+        val viewModel = loadedViewModel(testEvent("1"), filters = Filters(eventTypes = listOf("Concert"), sources = listOf("A", "B", "A")))
+
+        viewModel.onChipTapped(FilterId.Source)
+
+        assertEquals(ListDestination.FilterOptions(FilterId.Source, listOf("A", "B"), emptyList()), viewModel.uiState.value.route)
+    }
+
+    @Test
+    fun anEventListedTwiceShowsOnce() = runTest(main.testDispatcher) {
+        val viewModel = loadedViewModel(testEvent("1"), testEvent("1"), testEvent("2"))
+
+        assertEquals(listOf("1", "2"), viewModel.eventIds.sorted())
+    }
+
+    @Test
     fun optionChipOpensNothingWhenTheFeedHasNoValues() = runTest(main.testDispatcher) {
         val viewModel = loadedViewModel(testEvent("1"), filters = Filters(eventTypes = emptyList(), sources = emptyList()))
 

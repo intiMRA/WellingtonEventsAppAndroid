@@ -120,11 +120,12 @@ class BurgerActionsManagerTest {
     }
 
     @Test
-    fun untouchedEventIsCancelled() = runTest {
+    fun untouchedEventIsCancelledAndStaysInTheCalendar() = runTest {
         val entry = calendarEntry(title = burger.name)
         calendarManager.currentEntry = entry
 
         assertNull(manager.calendarEditFinished(burger, CalendarEditRequest.Edit(entry)))
+        assertEquals(setOf(burger.id), manager.burgersInCalendar.value)
     }
 
     @Test

@@ -277,6 +277,10 @@ Every permission is runtime-requested; its rationale says what the iOS usage des
 | Toggle button labels | None | Fixed labels ("Favourite", "In calendar", "Favourites only"); the toggle announces on or off | TalkBack reads a toggle's state itself |
 | Wide screens | Cards halve on a regular size class (two columns) | As many card columns as fit at 320 dp or wider each | Material adaptive layout |
 | Search after process death | Not applicable | The search text is kept in saved state and applied again when Android restores the app; the other filters start cleared | Android can kill a backgrounded app and restore its screens |
+| Favourites clean-up after a fetch | Stored favourites and calendar records are pruned against the list as filtered, so a pull to refresh under a filter or search deletes the ones it hides | Pruned against the whole feed | iOS bug |
+| Duplicate ids in a feed | Lists tolerate two events, burgers or festivals with the same id or name, and a filter value listed twice | The first of each is kept | A lazy list crashes on a repeated key |
+| Event or burger link that isn't a web URL | "View Event" does nothing | Shows "Couldn't open the page" | A button that does nothing looks broken |
+| Map recentre without location access | iOS has asked at launch, so a tap always centres | The tap asks for access; once granted the map centres on the first fix | Location is asked in context (Location permission prompt row) |
 | Distribution | App Store | Signed APK on GitHub Releases, updated through Obtainium | Free; no Play Console fee |
 
 ## 8. Later (from the iOS ideas docs)

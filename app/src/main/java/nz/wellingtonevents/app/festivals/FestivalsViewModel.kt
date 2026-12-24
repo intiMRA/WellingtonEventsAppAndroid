@@ -44,7 +44,7 @@ class FestivalsViewModel(private val repository: FestivalsRepository) : ViewMode
         if (_rows.value.isNotEmpty() || fetchJob?.isActive == true) return
         fetchJob = viewModelScope.launch {
             _rows.value = try {
-                repository.festivalDetails().map(::row)
+                repository.festivalDetails().distinctBy { it.name }.map(::row)
             } catch (_: FestivalsRepositoryError) {
                 emptyList()
             }

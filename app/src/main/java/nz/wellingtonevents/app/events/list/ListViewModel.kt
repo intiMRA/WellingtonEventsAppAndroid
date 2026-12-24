@@ -320,7 +320,7 @@ class ListViewModel(
             FilterId.EventType -> _uiState.value.selectedFilters.selectedFilter<EventTypesFilter>()?.labels
             else -> null
         }
-        route(ListDestination.FilterOptions(id, options, selected.orEmpty()))
+        route(ListDestination.FilterOptions(id, options.distinct(), selected.orEmpty()))
     }
 
     private fun showDatesSelector() =

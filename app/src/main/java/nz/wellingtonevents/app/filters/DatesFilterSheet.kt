@@ -42,7 +42,7 @@ import nz.wellingtonevents.app.utils.rememberDisplayDateFormats
 
 /**
  * The Dates sheet (iOS `DatesFilterView`): a From/To range and the quick dates. A quick date wins over
- * the range, which is then shown greyed out; an end before the start is moved to the start on apply.
+ * the range, which is then shown greyed out; moving From past To moves To with it.
  */
 @Composable
 fun DatesFilterSheet(
@@ -59,17 +59,22 @@ fun DatesFilterSheet(
     FilterSheet(
         title = stringResource(R.string.dates),
         onDismiss = onDismiss,
-        onApply = { onApply(start, maxOf(start, end), quick) },
+        onApply = { onApply(start, end, quick) },
         modifier = modifier,
     ) {
-        DatesFilterContent(
-            start = start,
-            end = end,
-            quickDate = quick,
-            onStartChange = { start = it },
-            onEndChange = { end = it },
-            onQuickDateTapped = { quick = if (quick == it) null else it },
-        )
+        ScrollingSheetContent {
+            DatesFilterContent(
+                start = start,
+                end = end,
+                quickDate = quick,
+                onStartChange = {
+                    start = it
+                    end = maxOf(end, it)
+                },
+                onEndChange = { end = it },
+                onQuickDateTapped = { quick = if (quick == it) null else it },
+            )
+        }
     }
 }
 

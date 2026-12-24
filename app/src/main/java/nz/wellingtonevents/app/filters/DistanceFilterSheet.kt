@@ -44,11 +44,13 @@ fun DistanceFilterSheet(
         modifier = modifier,
         applyEnabled = selected > 0,
     ) {
-        DistanceFilterContent(
-            distanceKm = selected,
-            onDistanceChange = { selected = it },
-            onQuickDistanceTapped = { km -> selected = if (selected == km.toDouble()) 0.0 else km.toDouble() },
-        )
+        ScrollingSheetContent {
+            DistanceFilterContent(
+                distanceKm = selected,
+                onDistanceChange = { selected = it },
+                onQuickDistanceTapped = { km -> selected = if (selected == km.toDouble()) 0.0 else km.toDouble() },
+            )
+        }
     }
 }
 

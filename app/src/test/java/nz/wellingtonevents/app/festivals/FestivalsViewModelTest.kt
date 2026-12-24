@@ -67,6 +67,16 @@ class FestivalsViewModelTest {
     }
 
     @Test
+    fun aFestivalListedTwiceShowsOnce() = runTest(main.testDispatcher) {
+        val viewModel = FestivalsViewModel(FakeFestivalsRepository(details = listOf(heritage, heritage.copy(id = "8"))))
+
+        viewModel.screenAppeared()
+        advanceUntilIdle()
+
+        assertEquals(listOf(FestivalRow.Listing(heritage)), viewModel.rows.value)
+    }
+
+    @Test
     fun listingIconIsTheBundledImageForTheFeedName() {
         assertEquals(R.drawable.heritage, FestivalRow.Listing(heritage).icon)
         assertNull(FestivalRow.Listing(heritage.copy(icon = "fireworks")).icon)

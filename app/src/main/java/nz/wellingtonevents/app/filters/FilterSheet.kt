@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Button
@@ -67,6 +69,18 @@ fun FilterSheet(
             }
         }
     }
+}
+
+/** Sheet content that scrolls when the sheet is too short for it, so the buttons under it stay on screen. */
+@Composable
+fun ColumnScope.ScrollingSheetContent(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier = modifier
+            .weight(1f, fill = false)
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(Spacing.large),
+        content = content,
+    )
 }
 
 /** A single-choice option chip inside a filter sheet (quick dates, quick distances), with a check when selected. */

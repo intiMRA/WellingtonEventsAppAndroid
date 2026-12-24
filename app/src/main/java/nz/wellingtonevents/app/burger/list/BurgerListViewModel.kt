@@ -220,6 +220,11 @@ class BurgerListViewModel(
         }
     }
 
+    /** Calendar access was just granted: marks the burgers that are already in the calendar. */
+    fun calendarAccessGranted() {
+        viewModelScope.launch { actionsManager.refreshCalendar(allBurgers) }
+    }
+
     fun didLaunchCalendar() {
         val current = _uiState.value.route as? BurgerListDestination.EditCalendar ?: return
         route(current.copy(edit = current.edit.copy(launched = true)))
@@ -260,7 +265,7 @@ class BurgerListViewModel(
         val minimumLoading = if (isRefresh) null else launch { delay(minimumLoadingDuration) }
         try {
             val response = repository.fetchBurgers(cachePolicy)
-            allBurgers = response.burgers
+            allBurgers = response.burgers.distinctBy { it.id }
             feedFilters = response.filters
             _uiState.update { it.copy(burgers = allBurgers.applying(it.selectedFilters), loadFailed = false) }
         } catch (_: BurgerRepositoryError) {
@@ -281,7 +286,7 @@ class BurgerListViewModel(
             BurgerFilterId.Protein -> _uiState.value.selectedFilters.selectedFilter<ProteinFilter>()?.proteins
             else -> null
         }
-        route(BurgerListDestination.FilterOptions(id, options, selected.orEmpty()))
+        route(BurgerListDestination.FilterOptions(id, options.distinct(), selected.orEmpty()))
     }
 
     private fun showDistanceSelector() {

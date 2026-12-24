@@ -59,7 +59,8 @@ fun BurgerListRoute(
     val favouriteIds = remember(favourites) { favourites.mapTo(HashSet()) { it.id } }
     val calendarIds by actionsManager.burgersInCalendar.collectAsStateWithLifecycle()
     // Declined permissions only mean the search finds nothing, so a new event opens, as iOS reads it with `try?`.
-    val calendarAccess = rememberCalendarAccess { burgerId, _ ->
+    val calendarAccess = rememberCalendarAccess { burgerId, granted ->
+        if (granted) viewModel.calendarAccessGranted()
         viewModel.burger(burgerId)?.let(viewModel::onCalendarTapped)
     }
     val context = LocalContext.current
