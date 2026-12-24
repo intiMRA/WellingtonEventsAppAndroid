@@ -42,6 +42,7 @@ import nz.wellingtonevents.app.filters.toggling
 import nz.wellingtonevents.app.filters.withSearch
 import nz.wellingtonevents.app.location.DistanceCalculator
 import nz.wellingtonevents.app.location.LocationProvider
+import nz.wellingtonevents.app.network.CachePolicy
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -140,14 +141,14 @@ class BurgerListViewModel(
         viewModelScope.launch {
             searchText.debouncedSearch().collect(::didTypeSearch)
         }
-        launchFetch(isRefresh = false)
+        launchFetch(isRefresh = false, CachePolicy.UseCacheIfFresh)
     }
 
-    /** Pull to refresh: the same fetch as the first load, shown with the refresh indicator. */
-    fun refresh() = launchFetch(isRefresh = true)
+    /** Pull to refresh: fetches from the network even with today's cache, under the refresh indicator. */
+    fun refresh() = launchFetch(isRefresh = true, CachePolicy.ReloadIgnoringCache)
 
     /** Tries the first load again after it failed. */
-    fun retry() = launchFetch(isRefresh = false)
+    fun retry() = launchFetch(isRefresh = false, CachePolicy.UseCacheIfFresh)
 
     fun onSearchTextChanged(text: String) {
         savedStateHandle[SEARCH_TEXT_KEY] = text
@@ -245,20 +246,20 @@ class BurgerListViewModel(
         _uiState.update { it.copy(route = null) }
     }
 
-    private fun launchFetch(isRefresh: Boolean) {
+    private fun launchFetch(isRefresh: Boolean, cachePolicy: CachePolicy) {
         if (fetchJob?.isActive == true) return
-        fetchJob = viewModelScope.launch { fetchBurgers(isRefresh) }
+        fetchJob = viewModelScope.launch { fetchBurgers(isRefresh, cachePolicy) }
     }
 
     /**
      * The selected filters stay on and are applied to the fetched burgers. A failed fetch keeps the burgers
      * shown and offers a retry, or marks the load as failed when there are none.
      */
-    private suspend fun fetchBurgers(isRefresh: Boolean) = coroutineScope {
+    private suspend fun fetchBurgers(isRefresh: Boolean, cachePolicy: CachePolicy) = coroutineScope {
         _uiState.update { if (isRefresh) it.copy(isRefreshing = true) else it.copy(isLoading = true) }
         val minimumLoading = if (isRefresh) null else launch { delay(minimumLoadingDuration) }
         try {
-            val response = repository.fetchBurgers()
+            val response = repository.fetchBurgers(cachePolicy)
             allBurgers = response.burgers
             feedFilters = response.filters
             _uiState.update { it.copy(burgers = allBurgers.applying(it.selectedFilters), loadFailed = false) }

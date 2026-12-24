@@ -55,7 +55,7 @@ class DefaultEventsRepositoryTest {
         val store = testStore(folder)
         val repository = repository(store)
 
-        val response = repository.fetchEvents()
+        val response = repository.fetchEvents(CachePolicy.UseCacheIfFresh)
 
         assertEquals(listOf("remote"), response.events.map { it.id })
         assertEquals(1, remote.callCount)
@@ -68,10 +68,35 @@ class DefaultEventsRepositoryTest {
         val store = testStore(folder)
         store.seedCache(cacheDayString(FixedClock))
 
-        val response = repository(store).fetchEvents()
+        val response = repository(store).fetchEvents(CachePolicy.UseCacheIfFresh)
 
         assertEquals(listOf("cached"), response.events.map { it.id })
         assertEquals(0, remote.callCount)
+    }
+
+    @Test
+    fun reloadIgnoringCacheCallsRemoteEvenWithTodaysCache() = runTest {
+        val store = testStore(folder)
+        store.seedCache(cacheDayString(FixedClock))
+
+        val response = repository(store).fetchEvents(CachePolicy.ReloadIgnoringCache)
+
+        assertEquals(listOf("remote"), response.events.map { it.id })
+        assertEquals(1, remote.callCount)
+        val cached = AppJson.decodeFromString(EventsResponseDto.serializer(), checkNotNull(store.getString(keys.response)))
+        assertEquals(listOf("remote"), cached.events.map { it.id })
+    }
+
+    @Test
+    fun reloadIgnoringCacheFallsBackToCacheWhenRemoteFails() = runTest {
+        val store = testStore(folder)
+        store.seedCache(cacheDayString(FixedClock))
+        remote.result = { throw IOException("offline") }
+
+        val response = repository(store).fetchEvents(CachePolicy.ReloadIgnoringCache)
+
+        assertEquals(listOf("cached"), response.events.map { it.id })
+        assertEquals(1, remote.callCount)
     }
 
     @Test
@@ -81,7 +106,7 @@ class DefaultEventsRepositoryTest {
         val repository = repository(store)
         assertFalse(repository.canFetchFromCache())
 
-        val response = repository.fetchEvents()
+        val response = repository.fetchEvents(CachePolicy.UseCacheIfFresh)
 
         assertEquals(listOf("remote"), response.events.map { it.id })
         assertEquals(1, remote.callCount)
@@ -93,7 +118,7 @@ class DefaultEventsRepositoryTest {
         store.seedCache("01-01-2000")
         remote.result = { throw IOException("offline") }
 
-        val response = repository(store).fetchEvents()
+        val response = repository(store).fetchEvents(CachePolicy.UseCacheIfFresh)
 
         assertEquals(listOf("cached"), response.events.map { it.id })
         assertEquals(1, remote.callCount)
@@ -104,14 +129,14 @@ class DefaultEventsRepositoryTest {
         remote.result = { throw IOException("offline") }
         val repository = repository()
 
-        val error = runCatchingSuspend { repository.fetchEvents() }
+        val error = runCatchingSuspend { repository.fetchEvents(CachePolicy.UseCacheIfFresh) }
 
         assertTrue(error is EventsRepositoryError.FailedToFetchResponse)
     }
 
     @Test
     fun storageFailureIsReportedAsStorageError() = runTest {
-        val error = runCatchingSuspend { repository(failingStore()).fetchEvents() }
+        val error = runCatchingSuspend { repository(failingStore()).fetchEvents(CachePolicy.UseCacheIfFresh) }
 
         assertTrue(error is EventsRepositoryError.Storage)
     }
@@ -130,7 +155,7 @@ class DefaultEventsRepositoryTest {
         remote.result = { throw CancellationException("cancelled") }
         val repository = repository(store)
 
-        val error = runCatchingSuspend { repository.fetchEvents() }
+        val error = runCatchingSuspend { repository.fetchEvents(CachePolicy.UseCacheIfFresh) }
 
         assertTrue(error is CancellationException)
     }

@@ -13,8 +13,8 @@ import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * Port of iOS `DefaultEventsRepository` (and, with [EventsStorageKeys.festival], of
- * `FestivalEventsRepository`): caches the whole feed per calendar day and falls back to the stale
- * cache when the network fails. Cancellation is never turned into a fallback.
+ * `FestivalEventsRepository`): caches the whole feed per calendar day and falls back to the cache
+ * when the network fails. Cancellation is never turned into a fallback.
  */
 class DefaultEventsRepository(
     private val remote: EventsRemoteSource,
@@ -28,16 +28,16 @@ class DefaultEventsRepository(
     private val decoder = EventDecoder(clock)
     private val eventListSerializer = ListSerializer(EventInfoDto.serializer())
 
-    override suspend fun fetchEvents(): EventsResponse = withContext(decodingDispatcher) {
+    override suspend fun fetchEvents(cachePolicy: CachePolicy): EventsResponse = withContext(decodingDispatcher) {
         try {
-            fetchEventsDecoding()
+            fetchEventsDecoding(cachePolicy)
         } catch (e: IOException) {
             throw EventsRepositoryError.Storage(e)
         }
     }
 
-    private suspend fun fetchEventsDecoding(): EventsResponse {
-        if (canFetchFromCache()) cachedResponse()?.let { return it }
+    private suspend fun fetchEventsDecoding(cachePolicy: CachePolicy): EventsResponse {
+        if (cachePolicy == CachePolicy.UseCacheIfFresh && canFetchFromCache()) cachedResponse()?.let { return it }
         val dto = try {
             remote.fetchEvents()
         } catch (e: CancellationException) {

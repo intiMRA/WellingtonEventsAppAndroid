@@ -1,6 +1,7 @@
 package nz.wellingtonevents.app.testing
 
 import kotlinx.coroutines.CompletableDeferred
+import nz.wellingtonevents.app.network.CachePolicy
 import nz.wellingtonevents.app.network.CategoryReport
 import nz.wellingtonevents.app.network.CategoryReportError
 import nz.wellingtonevents.app.network.EventInfo
@@ -16,8 +17,8 @@ class FakeEventsRepository(
     var fetchFails = false
     var cacheIsToday = false
     var cacheCheckError: EventsRepositoryError? = null
-    var fetchCount = 0
-        private set
+    val requestedPolicies = mutableListOf<CachePolicy>()
+    val fetchCount: Int get() = requestedPolicies.size
     var failFavouriteCalls = false
 
     val favourites = mutableListOf<EventInfo>()
@@ -28,8 +29,8 @@ class FakeEventsRepository(
     /** When set, [fetchEvents] waits for it to complete, so a test can see the fetch in flight. */
     var fetchGate: CompletableDeferred<Unit>? = null
 
-    override suspend fun fetchEvents(): EventsResponse {
-        fetchCount++
+    override suspend fun fetchEvents(cachePolicy: CachePolicy): EventsResponse {
+        requestedPolicies += cachePolicy
         fetchGate?.await()
         if (fetchFails) throw EventsRepositoryError.FailedToFetchResponse(IOException("offline"))
         return response

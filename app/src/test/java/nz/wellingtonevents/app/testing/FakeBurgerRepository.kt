@@ -6,6 +6,7 @@ import nz.wellingtonevents.app.burger.BurgerRepository
 import nz.wellingtonevents.app.burger.BurgerResponse
 import nz.wellingtonevents.app.burger.DietaryRequirement
 import nz.wellingtonevents.app.burger.PriceRange
+import nz.wellingtonevents.app.network.CachePolicy
 import nz.wellingtonevents.app.network.Location
 import java.io.IOException
 
@@ -16,11 +17,10 @@ class FakeBurgerRepository(
 ) : BurgerRepository {
     val favourites = mutableListOf<BurgerModel>()
     var favouritesFailure: Exception? = null
-    var fetches = 0
-        private set
+    val requestedPolicies = mutableListOf<CachePolicy>()
 
-    override suspend fun fetchBurgers(): BurgerResponse {
-        fetches++
+    override suspend fun fetchBurgers(cachePolicy: CachePolicy): BurgerResponse {
+        requestedPolicies += cachePolicy
         fetchFailure?.let { throw it }
         return response
     }

@@ -2,8 +2,11 @@ package nz.wellingtonevents.app.network
 
 /** Events, favourites and calendar bookkeeping for one feed (the main feed or a festival). */
 interface EventsRepository {
-    /** Today's cached feed if there is one, else the network feed, else a stale cache. */
-    suspend fun fetchEvents(): EventsResponse
+    /**
+     * Today's cached feed when [cachePolicy] allows it and there is one, else the network feed, else whatever
+     * is cached.
+     */
+    suspend fun fetchEvents(cachePolicy: CachePolicy): EventsResponse
 
     suspend fun report(category: CategoryReport)
 

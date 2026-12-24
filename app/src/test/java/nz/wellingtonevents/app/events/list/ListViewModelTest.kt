@@ -16,6 +16,7 @@ import nz.wellingtonevents.app.filters.SEARCH_DEBOUNCE
 import nz.wellingtonevents.app.filters.FilterId
 import nz.wellingtonevents.app.filters.QuickDateType
 import nz.wellingtonevents.app.filters.distanceKm
+import nz.wellingtonevents.app.network.CachePolicy
 import nz.wellingtonevents.app.network.Location
 import nz.wellingtonevents.app.network.EventInfo
 import nz.wellingtonevents.app.network.EventsRepositoryError
@@ -496,6 +497,21 @@ class ListViewModelTest {
         assertEquals(
             listOf(FilterId.Date, FilterId.EventType, FilterId.Distance, FilterId.Source, FilterId.OneOf, FilterId.MultipleDates),
             ids,
+        )
+    }
+
+    @Test
+    fun onlyPullToRefreshIgnoresTheCache() = runTest(main.testDispatcher) {
+        val viewModel = loadedViewModel(testEvent("1"))
+
+        viewModel.refresh()
+        advanceUntilIdle()
+        viewModel.appBecameActive()
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf(CachePolicy.UseCacheIfFresh, CachePolicy.ReloadIgnoringCache, CachePolicy.UseCacheIfFresh),
+            repository.requestedPolicies,
         )
     }
 

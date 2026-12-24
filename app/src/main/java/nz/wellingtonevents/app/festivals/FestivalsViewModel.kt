@@ -39,9 +39,9 @@ class FestivalsViewModel(private val repository: FestivalsRepository) : ViewMode
 
     private var fetchJob: Job? = null
 
-    /** Refetches each time the list appears, as iOS's `.task`. A failed fetch shows no festivals, as iOS's `try?`. */
+    /** Fetches until festivals have loaded, then keeps them, as on iOS. A failed fetch shows no festivals. */
     fun screenAppeared() {
-        if (fetchJob?.isActive == true) return
+        if (_rows.value.isNotEmpty() || fetchJob?.isActive == true) return
         fetchJob = viewModelScope.launch {
             _rows.value = try {
                 repository.festivalDetails().map(::row)

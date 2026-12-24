@@ -19,6 +19,7 @@ import nz.wellingtonevents.app.filters.BurgerFilterId
 import nz.wellingtonevents.app.filters.ChipTitle
 import nz.wellingtonevents.app.filters.FilterChipModel
 import nz.wellingtonevents.app.filters.selectedFilter
+import nz.wellingtonevents.app.network.CachePolicy
 import nz.wellingtonevents.app.network.Location
 import nz.wellingtonevents.app.testing.FakeBurgerRepository
 import nz.wellingtonevents.app.testing.FakeCalendarManager
@@ -111,6 +112,29 @@ class BurgerListViewModelTest {
 
         assertEquals(1, viewModel.uiState.value.selectedFilters.size)
         assertEquals(listOf("4"), viewModel.burgerIds)
+    }
+
+    @Test
+    fun refreshKeepsTheSearchApplied() = runTest(main.testDispatcher) {
+        val viewModel = loadedViewModel(testBurger(id = "1"), testBurger(id = "2", name = "Other Sandwich"))
+        viewModel.onSearchTextChanged("Other Sandwich")
+        advanceUntilIdle()
+        assertEquals(listOf("2"), viewModel.burgerIds)
+
+        viewModel.refresh()
+        advanceUntilIdle()
+
+        assertEquals(listOf("2"), viewModel.burgerIds)
+    }
+
+    @Test
+    fun onlyPullToRefreshIgnoresTheCache() = runTest(main.testDispatcher) {
+        val viewModel = loadedViewModel(testBurger(id = "1"))
+
+        viewModel.refresh()
+        advanceUntilIdle()
+
+        assertEquals(listOf(CachePolicy.UseCacheIfFresh, CachePolicy.ReloadIgnoringCache), repository.requestedPolicies)
     }
 
     @Test

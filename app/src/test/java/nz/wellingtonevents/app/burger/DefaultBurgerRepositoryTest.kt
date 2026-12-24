@@ -1,8 +1,10 @@
 package nz.wellingtonevents.app.burger
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import nz.wellingtonevents.app.network.AppJson
+import nz.wellingtonevents.app.network.CachePolicy
 import nz.wellingtonevents.app.network.Location
 import nz.wellingtonevents.app.network.PreferencesStore
 import nz.wellingtonevents.app.testing.FixedClock
@@ -18,6 +20,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.IOException
+
+private const val RESPONSE_KEY = "burgersResponseCache"
+private const val CACHE_DATE_KEY = "burgersCacheDate"
 
 class DefaultBurgerRepositoryTest {
     @get:Rule
@@ -37,7 +42,7 @@ class DefaultBurgerRepositoryTest {
 
     @Test
     fun storageFailureIsReportedAsStorageError() = runTest {
-        val error = runCatchingSuspend { repository(failingStore()).fetchBurgers() }
+        val error = runCatchingSuspend { repository(failingStore()).fetchBurgers(CachePolicy.UseCacheIfFresh) }
 
         assertTrue(error is BurgerRepositoryError.Storage)
     }
@@ -69,35 +74,66 @@ class DefaultBurgerRepositoryTest {
     @Test
     fun fetchesFromRemoteThenUsesTodaysCache() = runTest {
         val store = testStore(folder)
-        repository(store).fetchBurgers()
+        repository(store).fetchBurgers(CachePolicy.UseCacheIfFresh)
 
-        val second = repository(store).fetchBurgers()
+        val second = repository(store).fetchBurgers(CachePolicy.UseCacheIfFresh)
 
         assertEquals(listOf("remote"), second.burgers.map { it.id })
         assertEquals(1, remoteCalls)
     }
 
     @Test
-    fun remoteFailureIsNotHiddenByStaleCache() = runTest {
+    fun reloadIgnoringCacheCallsRemoteEvenWithTodaysCache() = runTest {
         val store = testStore(folder)
-        store.putStrings(
-            "burgersResponseCache" to AppJson.encodeToString(BurgerResponse.serializer(), response("cached")),
-            "burgersCacheDate" to "01-01-2000",
-        )
+        store.seedCache(cacheDayString(FixedClock))
+
+        val response = repository(store).fetchBurgers(CachePolicy.ReloadIgnoringCache)
+
+        assertEquals(listOf("remote"), response.burgers.map { it.id })
+        assertEquals(1, remoteCalls)
+        val cached = AppJson.decodeFromString(BurgerResponse.serializer(), checkNotNull(store.getString(RESPONSE_KEY)))
+        assertEquals(listOf("remote"), cached.burgers.map { it.id })
+    }
+
+    @Test
+    fun fallsBackToCacheWhenRemoteFails() = runTest {
+        val store = testStore(folder)
+        store.seedCache("01-01-2000")
         remoteResult = { throw IOException("offline") }
 
-        val error = runCatchingSuspend { repository(store).fetchBurgers() }
+        val response = repository(store).fetchBurgers(CachePolicy.UseCacheIfFresh)
+
+        assertEquals(listOf("cached"), response.burgers.map { it.id })
+        assertEquals(1, remoteCalls)
+    }
+
+    @Test
+    fun throwsFailedToFetchWhenRemoteFailsAndNothingIsCached() = runTest {
+        remoteResult = { throw IOException("offline") }
+
+        val error = runCatchingSuspend { repository().fetchBurgers(CachePolicy.UseCacheIfFresh) }
 
         assertTrue(error is BurgerRepositoryError.FailedToFetchResponse)
         assertTrue(error?.cause is IOException)
     }
 
     @Test
+    fun cancellationIsNotHiddenByCache() = runTest {
+        val store = testStore(folder)
+        store.seedCache("01-01-2000")
+        remoteResult = { throw CancellationException("cancelled") }
+
+        val error = runCatchingSuspend { repository(store).fetchBurgers(CachePolicy.UseCacheIfFresh) }
+
+        assertTrue(error is CancellationException)
+    }
+
+    @Test
     fun unreadableTodaysCacheIsRefetched() = runTest {
         val store = testStore(folder)
-        store.putStrings("burgersResponseCache" to "not json", "burgersCacheDate" to cacheDayString(FixedClock))
+        store.putStrings(RESPONSE_KEY to "not json", CACHE_DATE_KEY to cacheDayString(FixedClock))
 
-        val response = repository(store).fetchBurgers()
+        val response = repository(store).fetchBurgers(CachePolicy.UseCacheIfFresh)
 
         assertEquals(listOf("remote"), response.burgers.map { it.id })
         assertEquals(1, remoteCalls)
@@ -106,7 +142,7 @@ class DefaultBurgerRepositoryTest {
     @Test
     fun todaysCacheKeyMatchesIos() = runTest {
         val store = testStore(folder)
-        repository(store).fetchBurgers()
+        repository(store).fetchBurgers(CachePolicy.UseCacheIfFresh)
 
         assertEquals(cacheDayString(FixedClock), store.getString("burgersCacheDate"))
     }
@@ -121,6 +157,11 @@ class DefaultBurgerRepositoryTest {
 
         assertEquals(listOf("keep"), repository.getFavoriteBurgers().map { it.id })
     }
+
+    private suspend fun PreferencesStore.seedCache(day: String) = putStrings(
+        RESPONSE_KEY to AppJson.encodeToString(BurgerResponse.serializer(), response("cached")),
+        CACHE_DATE_KEY to day,
+    )
 
     private fun response(id: String) = BurgerResponse(
         burgers = listOf(burger(id)),

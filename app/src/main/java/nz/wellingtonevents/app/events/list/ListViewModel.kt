@@ -43,6 +43,7 @@ import nz.wellingtonevents.app.filters.withDates
 import nz.wellingtonevents.app.filters.withSearch
 import nz.wellingtonevents.app.location.DistanceCalculator
 import nz.wellingtonevents.app.location.LocationProvider
+import nz.wellingtonevents.app.network.CachePolicy
 import nz.wellingtonevents.app.network.EventInfo
 import nz.wellingtonevents.app.network.EventsRepository
 import nz.wellingtonevents.app.network.EventsRepositoryError
@@ -157,10 +158,10 @@ class ListViewModel(
     }
 
     /** Fetches the feed (today's cache when there is one) behind the loading screen. */
-    fun setup() = launchFetch(isRefresh = false)
+    fun setup() = launchFetch(isRefresh = false, CachePolicy.UseCacheIfFresh)
 
-    /** Pull to refresh: the same fetch as [setup], shown with the refresh indicator only. */
-    fun refresh() = launchFetch(isRefresh = true)
+    /** Pull to refresh: fetches from the network even with today's cache, under the refresh indicator only. */
+    fun refresh() = launchFetch(isRefresh = true, CachePolicy.ReloadIgnoringCache)
 
     /**
      * When the app comes back, refetches only if the cache isn't from today, as a refresh when a list is already
@@ -174,7 +175,7 @@ class ListViewModel(
             } catch (_: EventsRepositoryError) {
                 return@launch
             }
-            if (!isCacheFromToday) launchFetch(isRefresh = allEvents.isNotEmpty())
+            if (!isCacheFromToday) launchFetch(isRefresh = allEvents.isNotEmpty(), CachePolicy.UseCacheIfFresh)
         }
     }
 
@@ -279,20 +280,20 @@ class ListViewModel(
         _uiState.update { it.copy(route = null) }
     }
 
-    private fun launchFetch(isRefresh: Boolean) {
+    private fun launchFetch(isRefresh: Boolean, cachePolicy: CachePolicy) {
         if (fetchJob?.isActive == true) return
-        fetchJob = viewModelScope.launch { fetchEvents(isRefresh) }
+        fetchJob = viewModelScope.launch { fetchEvents(isRefresh, cachePolicy) }
     }
 
     /**
      * The selected filters stay on and are applied to the fetched events. A failed fetch keeps the events shown
      * and offers a retry, or marks the load as failed when there are none.
      */
-    private suspend fun fetchEvents(isRefresh: Boolean) = coroutineScope {
+    private suspend fun fetchEvents(isRefresh: Boolean, cachePolicy: CachePolicy) = coroutineScope {
         _uiState.update { if (isRefresh) it.copy(isRefreshing = true) else it.copy(isLoading = true) }
         val minimumLoading = if (isRefresh) null else launch { delay(minimumLoadingDuration) }
         try {
-            val response = repository.fetchEvents()
+            val response = repository.fetchEvents(cachePolicy)
             allEvents = response.events.upcomingSorted()
             feedFilters = response.filters
             val feedFilters = if (response.filters != null) setOf(FilterId.EventType, FilterId.Source) else emptySet()

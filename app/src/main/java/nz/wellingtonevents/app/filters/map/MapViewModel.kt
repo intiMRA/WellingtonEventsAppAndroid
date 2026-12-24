@@ -34,6 +34,7 @@ import nz.wellingtonevents.app.filters.withDates
 import nz.wellingtonevents.app.filters.withSearch
 import nz.wellingtonevents.app.location.DistanceCalculator
 import nz.wellingtonevents.app.location.LocationProvider
+import nz.wellingtonevents.app.network.CachePolicy
 import nz.wellingtonevents.app.network.EventInfo
 import nz.wellingtonevents.app.network.EventsRepository
 import nz.wellingtonevents.app.network.EventsRepositoryError
@@ -219,7 +220,7 @@ class MapViewModel(
     /** Events without a location or a date aren't pinned; the selected filters stay applied. */
     private suspend fun fetchEvents() {
         try {
-            allPins = repository.fetchEvents().events.upcomingSorted().groupedByLocation()
+            allPins = repository.fetchEvents(CachePolicy.UseCacheIfFresh).events.upcomingSorted().groupedByLocation()
             hasLoaded = true
         } catch (_: EventsRepositoryError) {
             // Offers a retry, unless a sheet or another message is up: a background refetch must not close it.

@@ -29,12 +29,9 @@ class FestivalsViewModelTest {
 
     @Test
     fun failedFetchShowsNoFestivals() = runTest(main.testDispatcher) {
-        val repository = FakeFestivalsRepository(details = listOf(heritage))
+        val repository = FakeFestivalsRepository(details = listOf(heritage)).apply { fetchFails = true }
         val viewModel = FestivalsViewModel(repository)
-        viewModel.screenAppeared()
-        advanceUntilIdle()
 
-        repository.fetchFails = true
         viewModel.screenAppeared()
         advanceUntilIdle()
 
@@ -42,7 +39,21 @@ class FestivalsViewModelTest {
     }
 
     @Test
-    fun eachAppearanceRefetches() = runTest(main.testDispatcher) {
+    fun aLaterAppearanceFetchesAgainAfterAFailedFetch() = runTest(main.testDispatcher) {
+        val repository = FakeFestivalsRepository(details = listOf(heritage)).apply { fetchFails = true }
+        val viewModel = FestivalsViewModel(repository)
+        viewModel.screenAppeared()
+        advanceUntilIdle()
+
+        repository.fetchFails = false
+        viewModel.screenAppeared()
+        advanceUntilIdle()
+
+        assertEquals(listOf(FestivalRow.Listing(heritage)), viewModel.rows.value)
+    }
+
+    @Test
+    fun loadedFestivalsAreNotFetchedAgain() = runTest(main.testDispatcher) {
         val repository = FakeFestivalsRepository(details = listOf(heritage))
         val viewModel = FestivalsViewModel(repository)
         viewModel.screenAppeared()
@@ -52,7 +63,7 @@ class FestivalsViewModelTest {
         viewModel.screenAppeared()
         advanceUntilIdle()
 
-        assertEquals(listOf(FestivalRow.Burgers), viewModel.rows.value)
+        assertEquals(listOf(FestivalRow.Listing(heritage)), viewModel.rows.value)
     }
 
     @Test

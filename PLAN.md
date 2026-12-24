@@ -83,7 +83,8 @@ The Google Maps SDK and Google Places are **not used**: both need a billing acco
   - Encoding writes the same keys back, so the cached JSON round-trips.
 - **Caching:**
   - Store the whole response along with a `dd-MM-yyyy` date. Use the cache when it was saved on the same calendar day.
-  - On a network failure, fall back to the stale cache.
+  - On a network failure, fall back to the cache (events, festival feeds and burgers).
+  - Pull to refresh ignores the day's cache (`CachePolicy.ReloadIgnoringCache`); every other fetch uses it.
   - Refetch when the app comes to the foreground and the cache is stale, using `ProcessLifecycleOwner` / `LifecycleResumeEffect`.
 - **DataStore keys, the same as iOS:**
   - Events: `favouriteEvents`, `calendar`, `eventsResponse`, `date`.
@@ -217,12 +218,12 @@ Every permission is runtime-requested; its rationale says what the iOS usage des
 | Glass icons | iOS 26 "-clear" variants | Plain icons | No Liquid Glass on Android |
 | Back navigation | Swipe/back button | Top app bar back arrow on pushed screens, plus system back | Platform convention |
 | Visual design | iOS look: centred logo, glass/pill controls, asset icons, custom shadows | Material 3: left-aligned top app bar, Material search bar, filter chips and cards, Material icons, brand colour scheme, 4 dp grid, 48 dp targets | Android users expect platform conventions |
-| Loading and refresh | The fountain shows for the fetch plus 2 s, on first load and on pull to refresh; every fetch clears the selected filters; search and chips are disabled meanwhile; a failed burger fetch empties the list | The fountain shows only while no list is loaded, for the fetch or 0.5 s, whichever is longer; pull to refresh and a resume refetch keep the list under the Material indicator until the fetch ends; the selected filters stay and are applied to the new data; search and chips stay usable during a refresh; a failed fetch keeps what is shown | Android convention: no artificial wait, and a refresh must not drop the user's filters; agreed with the user |
+| Loading and refresh | The fountain shows for the fetch plus 2 s, on first load and on pull to refresh; search and chips are disabled meanwhile; a failed burger fetch empties the list | The fountain shows only while no list is loaded, for the fetch or 0.5 s, whichever is longer; pull to refresh and a resume refetch keep the list under the Material indicator until the fetch ends; search and chips stay usable during a refresh; a failed fetch keeps what is shown | Android convention: no artificial wait; agreed with the user |
+| Pull to refresh gesture | A custom scroll view that refreshes when a pull of 80 pt or more is released | Material3 `PullToRefreshBox` with its own threshold | Platform convention |
 | Messages | `ToastView` pill with title and message (success/error styles) | `Snackbar` with the message only; the calendar-denied and location-denied ones carry a "Settings" action that opens the app's settings page | Platform convention |
 | Icon button labels | No accessibility labels on the card, toolbar, chip and search buttons | Content descriptions from `strings.xml` (`a11y_*`) | Android accessibility convention |
 | Search cancel | "Cancel" text button | Back arrow while focused; system back leaves the field too | Platform convention |
 | Toolbar logo | Vector PDF (`bar-image`) | Transparent 897×132 PNG in `drawable-nodpi`, rendered from the PDF | No free PDF-to-vector converter |
-| Festival feed cancellation | `FestivalEventsRepository` turns any error, cancellation included, into a stale-cache fallback | Cancellation propagates, as in `DefaultEventsRepository` | Coroutine cancellation must not be swallowed |
 | Unreadable events or burgers cache | Throws `.decoding` | Treated as no cache: refetch (events can still fail with `FailedToFetchResponse`) | A corrupt cache should not block a fresh fetch |
 | Filter sheets | Cancel and Apply Filters in the toolbar plus an Apply Filters button under the content; tick-box rows | A titled `ModalBottomSheet` that opens fully, with one Cancel + Apply row at the bottom; `Checkbox` list items; quick dates and distances as `FilterChip`s | Platform convention |
 | Dates sheet pickers | Inline compact `DatePicker`s for From and To, static greyed text while a quick date is on | From and To buttons that open a Material `DatePickerDialog` (To can't be before From), disabled while a quick date is on | Platform convention |
@@ -256,7 +257,6 @@ Every permission is runtime-requested; its rationale says what the iOS usage des
 | Festival favourites and calendar | One `ActionsManager` for the Festivals tab, its repository swapped to the tapped festival | One `ActionsManager` per festival, kept for the process | Same state per festival without swapping a shared object |
 | Burger calendar editor | In-app `EKEventEditViewController` on the burger's event, or on a new one with name, description, venue and URL | Opens the calendar app: `ACTION_EDIT` on the found event, else `ACTION_INSERT` prefilled with name, description and URL (on its own line) and venue. On return an edited event is compared as for events; a new one is searched for again: found means saved ("Calendar event updated"), else cancelled | No in-app editor exists on Android, and the calendar app reports no result |
 | Burger calendar access | Asks for calendar access when the burger list or details load, to mark burgers already in the calendar | Asks on the first calendar tap, like events; until then burgers show as not in the calendar. Declining still opens the new-event screen, which needs no permission, but the app can't see whether it was saved | Permissions are asked when an action needs them (§6) |
-| Lists on return | The events list, a festival's listing and the burger list refetch (today's cache) and clear the filters each time they appear, except coming back from details | Keep the list, filters and scroll position while the tab is kept | Each tab keeps its state (Tab bar row) |
 | Burger card | Action icons over the image's top corner, the price pill at its bottom, a divider under each card | An elevated card: the price pill over the image, the details, then favourite, calendar (an edit-calendar icon once added) and share in a row | Platform convention |
 | Dietary icons | Images with no accessibility labels | Labelled in sentence case, e.g. "Vegan available" | Android accessibility convention |
 | Price sheet without a feed | Slider from $0 to $0 | The same, with the slider disabled | A zero-width range can't be dragged |
