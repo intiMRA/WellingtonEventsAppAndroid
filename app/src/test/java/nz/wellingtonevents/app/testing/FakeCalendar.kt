@@ -66,7 +66,11 @@ class FakeCalendarManager : CalendarManager {
     /** What [entry] returns: the event as it is after editing, or null once deleted. */
     var currentEntry: CalendarEntry? = null
 
+    /** When set, [save] waits for it to complete, so a test can see the save in flight. */
+    var saveGate: CompletableDeferred<Unit>? = null
+
     override suspend fun save(event: EventInfo, date: LocalDateTime) {
+        saveGate?.await()
         failure?.let { throw it }
         saved += event to date
     }

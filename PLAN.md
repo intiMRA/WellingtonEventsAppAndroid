@@ -17,12 +17,12 @@ Every deviation is recorded in the "Deliberate differences" section at the end.
 | SwiftUI views | Jetpack Compose + Material 3 |
 | `ObservableObject` ViewModels | `androidx.lifecycle.ViewModel` exposing `StateFlow<UiState>` |
 | `route: Destination?` + `@CasePathable enum Destination` | `sealed interface Destination`; `route: StateFlow<Destination?>`; the screen shows a `ModalBottomSheet`/dialog per case |
-| `Navigator` + `NavigationStack([StackDestination])` per tab | One `NavHost` per tab, using type-safe `@Serializable` routes: `EventDetails(id)`, `BurgerDetails(id)`, `Burgers`, `FestivalListing(url, id)` |
+| `Navigator` + `NavigationStack([StackDestination])` per tab | One `NavHost` per tab, using type-safe `@Serializable` routes: `EventDetails(id)`, `BurgerDetails(id)`, `Burgers`, `FestivalListing(url, festivalId, name)` and the filter, calendar and report sheets' own routes (see `ui/WellingtonEventsApp.kt`) |
 | `TabView` (Events / Map / Festivals) | `NavigationSuiteScaffold` or `NavigationBar` with the same 3 tabs. Festivals is shown only when `currentFestivals.json` is non-empty |
 | `ActionsManager` / `BurgerActionsManager` (EnvironmentObject) | Plain classes provided through `CompositionLocal`. The Festivals tab gets its own instances, as on iOS |
 | `EventsRepository` actor protocol | `interface EventsRepository` with `suspend` funs, backed by `DefaultEventsRepository` and `FestivalEventsRepository` |
 | No DI framework | No DI framework: constructor injection plus a small `AppContainer` |
-| Swift Testing + stub/fake repos | JUnit4 + `kotlinx-coroutines-test` + Turbine, with the same `StubEventsRepository` / `FakeEventsRepository` fakes |
+| Swift Testing + stub/fake repos | JUnit4 + `kotlinx-coroutines-test`, with `Fake*` repositories and providers under `testing/` |
 
 Package layout follows the iOS folder names:
 ```
@@ -30,15 +30,17 @@ nz.wellingtonevents.app
 ├─ actions/      ActionsManager, BurgerActionsManager
 ├─ alerts/       AlertMessages
 ├─ burger/       list, details, BurgerRepository, BurgerModel
-├─ calendar/     CalendarManager, DatePicker
+├─ calendar/     CalendarManager, DatePickerSheet
 ├─ cards/        EventsCard, BurgerCard
 ├─ designsystem/ Material 3 theme with the brand scheme, spacing, LottieView
 ├─ events/       list, details
 ├─ festivals/
 ├─ filters/      FilterIds, BurgerFilterIds, quick dates, distance, map
-├─ network/      repositories, models, Secrets (BuildConfig)
+├─ location/     LocationProvider, distance calculation
+├─ network/      repositories, models (the report URL and token come from BuildConfig)
 ├─ report/
-└─ utils/        date formatting, MapPreview, AddressView, extensions
+├─ ui/           WellingtonEventsApp (tabs and navigation)
+└─ utils/        date formatting, MapPreview, LabelledValue, extensions
 ```
 
 ## 2. Libraries (all free and open source)
@@ -58,7 +60,7 @@ nz.wellingtonevents.app
 | Pull to refresh | Material3 `PullToRefreshBox` with the stock indicator | PullToRefreshView |
 | Colour scheme | MaterialKolor (MIT): a Material 3 scheme generated from the brand accent | Asset-catalog colours |
 | Icons | `material-icons-core` (Apache 2.0) for actions and navigation | SF Symbols and asset icons |
-| Tests | JUnit4, kotlinx-coroutines-test, Turbine | Swift Testing |
+| Tests | JUnit4, kotlinx-coroutines-test | Swift Testing |
 
 The Google Maps SDK and Google Places are **not used**: both need a billing account.
 
@@ -105,7 +107,7 @@ Visual design follows Material 3 and Android conventions; the rules reviewers en
 - Spacing: `Spacing` tokens on the 4 dp grid; 16 dp screen margins on compact width; 48 dp touch targets.
 - Components: left-aligned `TopAppBar` with the logo, `DockedSearchBar` input, `FilterChip`s, elevated cards with icon-button action rows, `Snackbar` for messages, `LottieView` for the brand fountain on first load.
 - Icons: Material icons for actions and navigation. iOS assets only for content imagery: `noImageAtTime`, festival icons (burger, theater, movie, heritage) and dietary icons (plant-based, dairy-free, nut-free, gluten-free, vegetarian). The logo is a transparent PNG rendered from the iOS PDF.
-- Strings: every string from `Localizable.xcstrings` is in `res/values/strings.xml` with the same English text. English only, as on iOS.
+- Strings: every string from `Localizable.xcstrings` is in `res/values/strings.xml` with Android wording (§7 "Copy"). English only, as on iOS.
 
 ## 5. Features, in build order
 
@@ -122,7 +124,7 @@ Each phase ends with the app building, its tests passing, and a `/harness` revie
 - Pull to refresh.
 - List on compact width, as many 320 dp-or-wider card columns as fit on medium width and up (`WindowSizeClass`).
 - Search with a 0.1 s debounce. Matches by name prefix first, then name contains, then venue contains, case-insensitive.
-- Chip row: chip titles change when selected ("Sources: 3 selected", "Distance: 5 km").
+- Chip row: chip titles change when selected ("Sources · 3", "Within 5 km").
 - Scroll to top when the filters change.
 - Top app bar: left-aligned logo, plus a favourite icon toggle for the favourites filter.
 - `EventsCard` (Material card): image, source, name, displayDate, venue, labels, and an action row (favourite, share; calendar and report join in Phases 3 and 4).
@@ -148,8 +150,8 @@ Each phase ends with the app building, its tests passing, and a `/harness` revie
 - Calendar via `CalendarManager`:
   - Insert into the primary calendar: title, description, venue, URL, start, end = start + 1 h. **01:01 means all-day.**
   - Find and remove search from now until the last date + 1 day, matching by title, with notes as a fallback.
-  - For multi-date events, the date picker groups dates by month (`MMM`) and has "Add To Calendar".
-  - Editing: Android has no `EKEventEditViewController`. Open the event in the calendar app with `ACTION_EDIT`, then re-query the provider when the user comes back, to tell saved from deleted. Show the same toasts using the `AlertMessages` copy.
+  - For multi-date events, the date picker is a single-choice list of the dates (§7).
+  - Editing: Android has no `EKEventEditViewController`. Open the event in the calendar app with `ACTION_EDIT`, then re-query the provider when the user comes back, to tell saved from deleted. Show the outcome in a snackbar using the `AlertMessages` copy.
 - Port `EventDetailsViewModelTests` and `CalendarManagerTests`.
 - Already in from Phase 1: `ActionsManager` loads the saved calendar events (`eventsInCalendar`, `isEventInCalendar`). This phase adds the calendar actions that use them.
 
@@ -162,10 +164,10 @@ Each phase ends with the app building, its tests passing, and a `/harness` revie
 - MapLibre with OpenFreeMap.
 - Group events by identical coordinates and skip events with none.
 - Default filter is quick date Today.
-- Start the camera on the user, falling back to Wellington (-41.2865, 174.7762) at roughly the iOS 0.012 span.
-- Dot size steps with zoom (25/20/15/10). Blue for a single event, wellingtonYellow with a count for a group.
+- Start the camera on Wellington (-41.2865, 174.7762) and move to the user on the first location fix, at roughly the iOS 0.012 span.
+- Dot size steps with zoom (25/20/15/10). Primary colour for a single event, wellingtonYellow with a count for a group.
 - Tapping a single event opens details. Tapping a group opens a sheet with horizontally scrolling cards.
-- Filters: Dates, plus Distance when location is authorised. Search field with no cancel button. Recentre button.
+- Filters: Dates and Distance (location is asked for on tap). Search field with no cancel button. Recentre button.
 
 **Phase 6 — Festivals + Burger Wellington**
 - Festivals tab: shown only when the list is non-empty.
@@ -195,8 +197,8 @@ Each phase ends with the app building, its tests passing, and a `/harness` revie
   `v*` tag that must equal `v` + `versionName`: it builds, tests and lints, checks the APK is signed with the release
   key, then publishes `welly-<version>.apk` as a GitHub Release.
 - Repository secrets for the release job: `WELLY_RELEASE_KEYSTORE_BASE64` (`base64 -i ~/.android/welly-release.jks`),
-  `WELLY_RELEASE_STORE_PASSWORD`, `WELLY_RELEASE_KEY_ALIAS`, `WELLY_RELEASE_KEY_PASSWORD`, and optionally
-  `CATEGORY_REPORT_URL` and `CATEGORY_REPORT_TOKEN` (without them the release build cannot send category reports).
+  `WELLY_RELEASE_STORE_PASSWORD`, `WELLY_RELEASE_KEY_ALIAS`, `WELLY_RELEASE_KEY_PASSWORD`,
+  `CATEGORY_REPORT_URL` and `CATEGORY_REPORT_TOKEN`. All six are required: the job fails when one is missing.
 - To release: bump `versionCode` and `versionName` in `app/build.gradle.kts`, commit, then push tag `v<versionName>`.
 
 ## 6. Permissions
@@ -205,7 +207,7 @@ Each phase ends with the app building, its tests passing, and a `/harness` revie
 - `ACCESS_COARSE_LOCATION` + `ACCESS_FINE_LOCATION`, requested when the Distance filter or the map's recentre button is first used.
 - `READ_CALENDAR` + `WRITE_CALENDAR`, requested the first time a calendar action is used.
 
-Every permission is runtime-requested; its rationale says what the iOS usage description says, in Android wording.
+Location and calendar are runtime-requested; the rationale says what the iOS usage description says, in Android wording.
 
 ## 7. Deliberate differences from iOS
 
@@ -275,9 +277,15 @@ Every permission is runtime-requested; its rationale says what the iOS usage des
 | Failed fetch | Silent: the list stays, or reads "No events found" on a first load; the burger list goes blank | A first load that fails shows a message with "Try again"; a failed refresh keeps the list and shows a snackbar with Retry; an empty burger list reads "No burgers found" | Android apps report a failed load and offer a retry |
 | Share | The URL alone | The URL, with the event or burger name as the share sheet's title and subject | The Android share sheet previews a title |
 | Toggle button labels | None | Fixed labels ("Favourite", "In calendar", "Favourites only"); the toggle announces on or off | TalkBack reads a toggle's state itself |
+| Map pins with TalkBack | MapKit annotations are accessibility elements titled with the event name | Pins are drawn in a MapLibre layer and have no accessibility node; the same events are reachable from the Events tab | MapLibre Compose layers expose no semantics; known limitation |
 | Wide screens | Cards halve on a regular size class (two columns) | As many card columns as fit at 320 dp or wider each | Material adaptive layout |
 | Search after process death | Not applicable | The search text is kept in saved state and applied again when Android restores the app; the other filters start cleared | Android can kill a backgrounded app and restore its screens |
 | Favourites clean-up after a fetch | Stored favourites and calendar records are pruned against the list as filtered, so a pull to refresh under a filter or search deletes the ones it hides | Pruned against the whole feed | iOS bug |
+| All-day event on its day | An 01:01 (all-day) date is dropped as past once 01:01 has gone, so the event disappears on the day it happens | An all-day date is kept until its day is over | iOS bug |
+| Un-favouriting under the favourites filter | The filter keeps its snapshot, so the event comes back after a search, chip change or refresh | The snapshot is renewed, so it stays out | iOS bug |
+| Calendar button when the calendar entry is gone | The details button does nothing and stays highlighted | The stale record is dropped, so the button goes back to "Add to calendar" | iOS bug |
+| Return to the app on a later day | Each list refetches only when the shared cache isn't from today | Also refetches when its own list was loaded on an earlier day, since the other tab may already have refreshed the cache | Android keeps both tabs' view models alive overnight |
+| Repeated taps | No guard | A favourite or calendar change in flight ignores a second tap, and a sheet's button works once | Avoids duplicate favourites and calendar entries |
 | Burger calendar search | Looks in the default calendar, where its own editor saved the event | Looks in every visible calendar | The calendar app, not this app, chooses the calendar a new burger event goes in |
 | Duplicate ids in a feed | Lists tolerate two events, burgers or festivals with the same id or name, and a filter value listed twice | The first of each is kept | A lazy list crashes on a repeated key |
 | Event or burger link that isn't a web URL | "View Event" does nothing | Shows "Couldn't open the page" | A button that does nothing looks broken |

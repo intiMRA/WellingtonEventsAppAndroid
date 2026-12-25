@@ -30,15 +30,21 @@ class ActionsManager(
     private val _eventsInCalendar = MutableStateFlow<List<EventInfo>>(emptyList())
     val eventsInCalendar: StateFlow<List<EventInfo>> = _eventsInCalendar.asStateFlow()
 
+    /** Ids with a favourite or calendar change in flight, so a second tap can't repeat it; main thread only. */
+    private val busyFavourites = mutableSetOf<String>()
+    private val busyCalendar = mutableSetOf<String>()
+
     fun isEventFavourited(id: String): Boolean = _favourites.value.any { it.id == id }
 
     fun isEventInCalendar(id: String): Boolean = _eventsInCalendar.value.any { it.id == id }
 
     /** Returns whether the event was saved. */
     suspend fun saveToFavorites(event: EventInfo, onError: (AlertMessage) -> Unit): Boolean =
-        attempt(AlertMessage.AddFavoritesFail, onError) {
-            repository.saveToFavorites(event)
-            _favourites.update { it + event }
+        once(busyFavourites, event.id) {
+            attempt(AlertMessage.AddFavoritesFail, onError) {
+                repository.saveToFavorites(event)
+                _favourites.update { it + event }
+            }
         }
 
     /** Returns whether the event was removed. */
@@ -77,10 +83,12 @@ class ActionsManager(
 
     /** Adds [event] at [date] to the device calendar and records it. Returns whether it was added. */
     suspend fun addToCalendar(event: EventInfo, date: LocalDateTime, onError: (AlertMessage) -> Unit): Boolean =
-        attemptCalendar(AlertMessage.AddCalendarFail, onError) {
-            calendarManager.save(event, date)
-            repository.didSaveToCalendar(event)
-            _eventsInCalendar.value = repository.retrieveSavedToCalendar()
+        once(busyCalendar, event.id) {
+            attemptCalendar(AlertMessage.AddCalendarFail, onError) {
+                calendarManager.save(event, date)
+                repository.didSaveToCalendar(event)
+                _eventsInCalendar.value = repository.retrieveSavedToCalendar()
+            }
         }
 
     /** Removes [event] from the device calendar and its record. Returns whether it was removed. */
@@ -111,6 +119,16 @@ class ActionsManager(
         ignoringFailure { repository.didDeleteFromCalendar(calendar.map { it.id }.filterNot { it in feedIds }) }
         _eventsInCalendar.value = calendar.filter { it.id in feedIds }
         _favourites.value = favourites.filter { it.id in feedIds }
+    }
+
+    /** Runs [action] unless one for [id] is already running; a repeat returns false and reports nothing. */
+    private suspend fun once(busy: MutableSet<String>, id: String, action: suspend () -> Boolean): Boolean {
+        if (!busy.add(id)) return false
+        return try {
+            action()
+        } finally {
+            busy.remove(id)
+        }
     }
 
     private suspend fun attempt(failure: AlertMessage, onError: (AlertMessage) -> Unit, action: suspend () -> Unit): Boolean =

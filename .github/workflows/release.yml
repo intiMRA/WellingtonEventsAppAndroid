@@ -12,15 +12,17 @@ jobs:
     runs-on: ubuntu-latest
     # Same build as CI (about 3 min warm locally) plus signing and the upload; see ci.yml.
     timeout-minutes: 30
-    env:
-      WELLY_RELEASE_KEYSTORE_BASE64: ${{ secrets.WELLY_RELEASE_KEYSTORE_BASE64 }}
-      ORG_GRADLE_PROJECT_wellyReleaseStorePassword: ${{ secrets.WELLY_RELEASE_STORE_PASSWORD }}
-      ORG_GRADLE_PROJECT_wellyReleaseKeyAlias: ${{ secrets.WELLY_RELEASE_KEY_ALIAS }}
-      ORG_GRADLE_PROJECT_wellyReleaseKeyPassword: ${{ secrets.WELLY_RELEASE_KEY_PASSWORD }}
-      ORG_GRADLE_PROJECT_categoryReportUrl: ${{ secrets.CATEGORY_REPORT_URL }}
-      ORG_GRADLE_PROJECT_categoryReportToken: ${{ secrets.CATEGORY_REPORT_TOKEN }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check the tag is on main
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::Tag $GITHUB_REF_NAME is not on main"
+            exit 1
+          fi
 
       - name: Check the tag matches versionName
         id: version
@@ -33,6 +35,13 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Check the secrets and restore the signing keystore
+        env:
+          WELLY_RELEASE_KEYSTORE_BASE64: ${{ secrets.WELLY_RELEASE_KEYSTORE_BASE64 }}
+          ORG_GRADLE_PROJECT_wellyReleaseStorePassword: ${{ secrets.WELLY_RELEASE_STORE_PASSWORD }}
+          ORG_GRADLE_PROJECT_wellyReleaseKeyAlias: ${{ secrets.WELLY_RELEASE_KEY_ALIAS }}
+          ORG_GRADLE_PROJECT_wellyReleaseKeyPassword: ${{ secrets.WELLY_RELEASE_KEY_PASSWORD }}
+          ORG_GRADLE_PROJECT_categoryReportUrl: ${{ secrets.CATEGORY_REPORT_URL }}
+          ORG_GRADLE_PROJECT_categoryReportToken: ${{ secrets.CATEGORY_REPORT_TOKEN }}
         run: |
           for name in WELLY_RELEASE_KEYSTORE_BASE64 ORG_GRADLE_PROJECT_wellyReleaseStorePassword \
               ORG_GRADLE_PROJECT_wellyReleaseKeyAlias ORG_GRADLE_PROJECT_wellyReleaseKeyPassword \
@@ -52,6 +61,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Build, test and lint
+        env:
+          ORG_GRADLE_PROJECT_wellyReleaseStorePassword: ${{ secrets.WELLY_RELEASE_STORE_PASSWORD }}
+          ORG_GRADLE_PROJECT_wellyReleaseKeyAlias: ${{ secrets.WELLY_RELEASE_KEY_ALIAS }}
+          ORG_GRADLE_PROJECT_wellyReleaseKeyPassword: ${{ secrets.WELLY_RELEASE_KEY_PASSWORD }}
+          ORG_GRADLE_PROJECT_categoryReportUrl: ${{ secrets.CATEGORY_REPORT_URL }}
+          ORG_GRADLE_PROJECT_categoryReportToken: ${{ secrets.CATEGORY_REPORT_TOKEN }}
         run: ./gradlew --quiet assembleRelease testDebugUnitTest lint
 
       - name: Check the APK is release-signed

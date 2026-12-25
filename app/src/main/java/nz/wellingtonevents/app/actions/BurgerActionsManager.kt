@@ -29,6 +29,8 @@ class BurgerActionsManager(
     private val _burgersInCalendar = MutableStateFlow<Set<String>>(emptySet())
     val burgersInCalendar: StateFlow<Set<String>> = _burgersInCalendar.asStateFlow()
 
+    private val busyFavourites = mutableSetOf<String>()
+
     fun isBurgerFavourited(id: String): Boolean = _favourites.value.any { it.id == id }
 
     /** iOS `loadFavourites`; an unreadable store keeps the favourites already loaded. */
@@ -43,6 +45,16 @@ class BurgerActionsManager(
 
     /** The favourite button: removes [burger] from favourites when it is one, else adds it. */
     suspend fun toggleFavourite(burger: BurgerModel, onError: (AlertMessage) -> Unit) {
+        // A second tap while the first is still saving would store the burger twice; main thread only.
+        if (!busyFavourites.add(burger.id)) return
+        try {
+            changeFavourite(burger, onError)
+        } finally {
+            busyFavourites.remove(burger.id)
+        }
+    }
+
+    private suspend fun changeFavourite(burger: BurgerModel, onError: (AlertMessage) -> Unit) {
         if (isBurgerFavourited(burger.id)) {
             attempt(AlertMessage.DeleteFavoritesFail, onError) {
                 repository.removeFavoriteBurger(burger)

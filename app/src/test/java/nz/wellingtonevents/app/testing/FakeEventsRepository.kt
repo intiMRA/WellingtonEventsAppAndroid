@@ -49,7 +49,11 @@ class FakeEventsRepository(
         if (reportFails) throw CategoryReportError.Failed()
     }
 
+    /** When set, [saveToFavorites] waits for it to complete, so a test can see the save in flight. */
+    var favouriteGate: CompletableDeferred<Unit>? = null
+
     override suspend fun saveToFavorites(event: EventInfo) {
+        favouriteGate?.await()
         if (failFavouriteCalls) throw IOException("save failed")
         favourites += event
     }

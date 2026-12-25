@@ -150,6 +150,9 @@ class ListViewModel(
     private val searchText = MutableStateFlow(_uiState.value.searchText)
     private var allEvents: List<EventInfo> = emptyList()
     private var feedFilters: Filters? = null
+
+    /** The day the shown feed was loaded; another screen's fetch can refresh the cache without this list. */
+    private var loadedOn: LocalDate? = null
     private var fetchJob: Job? = null
     private var distanceJob: Job? = null
 
@@ -167,8 +170,8 @@ class ListViewModel(
     fun refresh() = launchFetch(isRefresh = true, CachePolicy.ReloadIgnoringCache)
 
     /**
-     * When the app comes back, refetches only if the cache isn't from today, as a refresh when a list is already
-     * loaded; an unreadable cache date keeps the list.
+     * When the app comes back, refetches only if the cache or the list shown isn't from today, as a refresh when
+     * a list is already loaded; an unreadable cache date keeps the list.
      */
     fun appBecameActive() {
         viewModelScope.launch {
@@ -178,7 +181,9 @@ class ListViewModel(
             } catch (_: EventsRepositoryError) {
                 return@launch
             }
-            if (!isCacheFromToday) launchFetch(isRefresh = allEvents.isNotEmpty(), CachePolicy.UseCacheIfFresh)
+            if (!isCacheFromToday || loadedOn != LocalDate.now(clock)) {
+                launchFetch(isRefresh = allEvents.isNotEmpty(), CachePolicy.UseCacheIfFresh)
+            }
         }
     }
 
@@ -306,6 +311,7 @@ class ListViewModel(
         try {
             val response = repository.fetchEvents(cachePolicy)
             allEvents = response.events.upcomingSorted()
+            loadedOn = LocalDate.now(clock)
             feedFilters = response.filters
             val feedFilters = if (response.filters != null) setOf(FilterId.EventType, FilterId.Source) else emptySet()
             _uiState.update {
@@ -349,10 +355,19 @@ class ListViewModel(
 
     private fun didTypeSearch(text: String) = applyFilters(_uiState.value.selectedFilters.withSearch(text))
 
-    /** With the favourites filter on, removes events that were just un-favourited (new ones aren't added). */
+    /**
+     * With the favourites filter on, removes events that were just un-favourited and renews the filter's
+     * snapshot, so a later search, chip or refresh doesn't bring them back.
+     */
     private fun didFavoriteEvent() {
         if (!_uiState.value.isFavouritesFilterOn) return
-        _uiState.update { state -> state.copy(events = state.events.filter { actionsManager.isEventFavourited(it.id) }) }
+        val filter = FavouritesFilter(actionsManager.favourites.value.mapTo(HashSet()) { it.id })
+        _uiState.update { state ->
+            state.copy(
+                selectedFilters = state.selectedFilters.replacing(filter),
+                events = state.events.filter(filter::matches),
+            )
+        }
     }
 
     private fun applyFilters(selected: List<EventFilter>) {

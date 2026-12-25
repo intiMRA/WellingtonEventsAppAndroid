@@ -165,14 +165,18 @@ class EventDetailsViewModel(
         }
     }
 
-    /** iOS `presentEditCalendar`: nothing when the calendar has no matching event. */
+    /** iOS `presentEditCalendar`; when the calendar no longer has the event, its record is dropped instead. */
     private suspend fun presentEditCalendar() {
         val entry = try {
             calendarManager.find(event)
         } catch (_: CalendarError) {
             showErrorAlert(AlertMessage.EditCalendarFailed)
             return
-        } ?: return
+        }
+        if (entry == null) {
+            actionsManager.calendarEventWasDeleted(event, ::showErrorAlert)
+            return
+        }
         route(EventDetailsDestination.EditEvent(entry))
     }
 

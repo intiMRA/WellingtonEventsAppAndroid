@@ -41,6 +41,13 @@ class DateFormattingTest {
     }
 
     @Test
+    fun firstValidDateKeepsTodaysAllDayDate() {
+        val today = LocalDateTime.now(FixedClock).toLocalDate()
+        val allDayToday = today.atTime(1, 1)
+        assertEquals(allDayToday, listOf(today.minusDays(1).atTime(1, 1), allDayToday).firstValidDate(FixedClock))
+    }
+
+    @Test
     fun firstValidDateIncludesNow() {
         val now = LocalDateTime.now(FixedClock)
         assertEquals(now, listOf(now).firstValidDate(FixedClock))

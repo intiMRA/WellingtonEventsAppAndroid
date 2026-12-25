@@ -315,10 +315,19 @@ class BurgerListViewModel(
     private fun didTypeSearch(text: String) =
         applyFilters(_uiState.value.selectedFilters.withSearch(text, BurgerFilterId.Search, ::BurgerSearchFilter))
 
-    /** With the favourites filter on, removes burgers that were just un-favourited (new ones aren't added). */
+    /**
+     * With the favourites filter on, removes burgers that were just un-favourited and renews the filter's
+     * snapshot, so a later search, chip or refresh doesn't bring them back.
+     */
     private fun didFavoriteBurger() {
         if (!_uiState.value.isFavouritesFilterOn) return
-        _uiState.update { state -> state.copy(burgers = state.burgers.filter { actionsManager.isBurgerFavourited(it.id) }) }
+        val filter = BurgerFavouritesFilter(actionsManager.favourites.value.mapTo(HashSet()) { it.id })
+        _uiState.update { state ->
+            state.copy(
+                selectedFilters = state.selectedFilters.replacing(filter),
+                burgers = state.burgers.filter(filter::matches),
+            )
+        }
     }
 
     private fun applyFilters(selected: List<BurgerFilter>) {

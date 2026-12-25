@@ -76,6 +76,7 @@ fun MapPreview(
                     location != null -> StillMap(
                         location = location,
                         zoom = zoomShowingSpan(mapWidth, MAP_SPAN_DEGREES),
+                        directionsLabel = directionsLabel,
                         onTapped = { onDirectionsTapped(location) },
                     )
                     isLoading -> CircularProgressIndicator()
@@ -87,7 +88,7 @@ fun MapPreview(
 }
 
 @Composable
-private fun StillMap(location: Location, zoom: Double, onTapped: () -> Unit) {
+private fun StillMap(location: Location, zoom: Double, directionsLabel: String, onTapped: () -> Unit) {
     val position = Position(latitude = location.lat, longitude = location.long)
     val pinColor = MaterialTheme.colorScheme.primary
     val pinStrokeColor = MaterialTheme.colorScheme.onPrimary
@@ -111,7 +112,11 @@ private fun StillMap(location: Location, zoom: Double, onTapped: () -> Unit) {
         interactions = MapInteractions.None,
     ) {
         // The map takes no gestures, so this layer takes the tap; the attribution button stays on top.
-        Box(Modifier.fillMaxSize().clickable(onClick = onTapped))
+        Box(
+            Modifier
+                .fillMaxSize()
+                .clickable(onClickLabel = directionsLabel, role = Role.Button, onClick = onTapped),
+        )
         include(MapOverlay.AttributionOnly)
     }
 }

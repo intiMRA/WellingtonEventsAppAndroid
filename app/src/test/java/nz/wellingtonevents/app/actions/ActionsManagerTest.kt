@@ -1,5 +1,8 @@
 package nz.wellingtonevents.app.actions
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import nz.wellingtonevents.app.alerts.AlertMessage
 import nz.wellingtonevents.app.calendar.CalendarError
@@ -135,6 +138,34 @@ class ActionsManagerTest {
         assertEquals(listOf("1"), repository.calendar.map { it.id })
         assertTrue(manager.isEventInCalendar("1"))
         assertNull(reportedError)
+    }
+
+    @Test
+    fun savingAFavouriteTwiceAtOnceSavesOnce() = runTest {
+        val event = testEvent("1")
+        repository.favouriteGate = CompletableDeferred()
+        val first = async { manager.saveToFavorites(event) {} }
+        runCurrent()
+
+        assertFalse(manager.saveToFavorites(event) {})
+        repository.favouriteGate?.complete(Unit)
+
+        assertTrue(first.await())
+        assertEquals(listOf(event), repository.favourites)
+    }
+
+    @Test
+    fun addingToCalendarTwiceAtOnceSavesOnce() = runTest {
+        val event = testEvent("1")
+        calendarManager.saveGate = CompletableDeferred()
+        val first = async { manager.addToCalendar(event, Tomorrow) {} }
+        runCurrent()
+
+        assertFalse(manager.addToCalendar(event, Tomorrow) {})
+        calendarManager.saveGate?.complete(Unit)
+
+        assertTrue(first.await())
+        assertEquals(1, calendarManager.saved.size)
     }
 
     @Test

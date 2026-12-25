@@ -1,5 +1,6 @@
 package nz.wellingtonevents.app.testing
 
+import kotlinx.coroutines.CompletableDeferred
 import nz.wellingtonevents.app.burger.BurgerFilters
 import nz.wellingtonevents.app.burger.BurgerModel
 import nz.wellingtonevents.app.burger.BurgerRepository
@@ -30,7 +31,11 @@ class FakeBurgerRepository(
         return favourites.toList()
     }
 
+    /** When set, [addFavoriteBurger] waits for it to complete, so a test can see the save in flight. */
+    var favouriteGate: CompletableDeferred<Unit>? = null
+
     override suspend fun addFavoriteBurger(burger: BurgerModel) {
+        favouriteGate?.await()
         favouritesFailure?.let { throw it }
         favourites += burger
     }

@@ -15,7 +15,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
 import java.time.LocalDateTime
-import java.time.ZoneOffset
 
 /**
  * Port of iOS `CalendarManagerTests` (its one case checks the burger event's fields, as
@@ -65,7 +64,7 @@ class CalendarManagerTest {
         assertTrue(saved.isAllDay)
         assertEquals(Instant.parse("2026-12-05T00:00:00Z"), saved.start)
         assertEquals(Instant.parse("2026-12-06T00:00:00Z"), saved.end)
-        assertEquals(ZoneOffset.UTC.id, saved.timeZone)
+        assertEquals("UTC", saved.timeZone)
     }
 
     @Test

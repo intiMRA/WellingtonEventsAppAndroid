@@ -40,6 +40,12 @@ class EventDecoderTest {
     }
 
     @Test
+    fun keepsAnAllDayDateThroughItsDay() {
+        val decoded = decodeEvent(response(event(dates = listOf("2026-12-02-01:01", "2026-12-03-01:01"))))
+        assertEquals(listOf("2026-12-03-01:01".toFeedDate()), decoded.dates)
+    }
+
+    @Test
     fun dropsUnparseableDates() {
         val decoded = decodeEvent(response(event(dates = listOf("14/03/2099", FUTURE_DATE))))
         assertEquals(listOf(FUTURE_DATE.toFeedDate()), decoded.dates)

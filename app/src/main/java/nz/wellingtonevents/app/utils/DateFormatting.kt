@@ -37,10 +37,13 @@ fun LocalDateTime.addingDay(): LocalDateTime = truncatedTo(ChronoUnit.HOURS).plu
 /** iOS `addingMonths`: [months] after the start of this hour. */
 fun LocalDateTime.addingMonths(months: Long): LocalDateTime = truncatedTo(ChronoUnit.HOURS).plusMonths(months)
 
-/** iOS `firstValidDate`: the first date that is now or later, in list order. */
+/** An all-day date (01:01) whose day is [now]'s day or later; its marker time says nothing about when it ends. */
+fun LocalDateTime.isAllDayFrom(now: LocalDateTime): Boolean = displayAsAllDay && !toLocalDate().isBefore(now.toLocalDate())
+
+/** iOS `firstValidDate`: the first date that is now or later, in list order; an all-day date lasts its whole day. */
 fun List<LocalDateTime>.firstValidDate(clock: Clock): LocalDateTime? {
     val now = LocalDateTime.now(clock)
-    return firstOrNull { !it.isBefore(now) }
+    return firstOrNull { !it.isBefore(now) || it.isAllDayFrom(now) }
 }
 
 /** How close an event's start is, for the details screen's "Happening now!"/"Happening soon!". */

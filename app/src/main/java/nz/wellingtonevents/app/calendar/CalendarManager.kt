@@ -100,7 +100,7 @@ class DefaultCalendarManager(
             val day = date.toLocalDate()
             start = day.atStartOfDay(ZoneOffset.UTC).toInstant()
             end = day.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant()
-            timeZone = ZoneOffset.UTC.id
+            timeZone = UTC_ZONE_ID
         } else {
             start = date.atZone(clock.zone).toInstant()
             end = date.addingHour().atZone(clock.zone).toInstant()
@@ -122,6 +122,9 @@ class DefaultCalendarManager(
 
     private companion object {
         const val BURGER_SEARCH_MONTHS = 2L
+
+        /** `ZoneOffset.UTC.id` is "Z", which isn't a time zone id the calendar provider documents. */
+        const val UTC_ZONE_ID = "UTC"
     }
 }
 

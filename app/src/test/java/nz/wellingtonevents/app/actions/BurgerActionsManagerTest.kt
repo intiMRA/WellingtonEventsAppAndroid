@@ -1,5 +1,8 @@
 package nz.wellingtonevents.app.actions
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import nz.wellingtonevents.app.alerts.AlertMessage
 import nz.wellingtonevents.app.calendar.CalendarEditRequest
@@ -22,6 +25,19 @@ class BurgerActionsManagerTest {
     private val manager = BurgerActionsManager(repository, calendarManager)
     private val burger = testBurger()
     private val errors = mutableListOf<AlertMessage>()
+
+    @Test
+    fun togglingAFavouriteTwiceAtOnceStoresItOnce() = runTest {
+        repository.favouriteGate = CompletableDeferred()
+        val first = launch { manager.toggleFavourite(burger, errors::add) }
+        runCurrent()
+
+        manager.toggleFavourite(burger, errors::add)
+        repository.favouriteGate?.complete(Unit)
+        first.join()
+
+        assertEquals(listOf(burger), repository.favourites)
+    }
 
     @Test
     fun toggleFavouriteAddsThenRemoves() = runTest {

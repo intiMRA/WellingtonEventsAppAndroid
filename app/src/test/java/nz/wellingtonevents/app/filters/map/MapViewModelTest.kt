@@ -24,6 +24,7 @@ import nz.wellingtonevents.app.testing.FakeLocationProvider
 import nz.wellingtonevents.app.testing.FixedClock
 import nz.wellingtonevents.app.testing.LatitudeKmCalculator
 import nz.wellingtonevents.app.testing.MainDispatcherRule
+import nz.wellingtonevents.app.testing.MutableClock
 import nz.wellingtonevents.app.testing.Tomorrow
 import nz.wellingtonevents.app.testing.testEvent
 import org.junit.Assert.assertEquals
@@ -32,6 +33,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
 import kotlin.time.Duration.Companion.seconds
@@ -150,6 +152,30 @@ class MapViewModelTest {
         advanceUntilIdle()
 
         assertEquals(1, repository.fetchCount)
+    }
+
+    @Test
+    fun comingBackOnALaterDayRefetchesEvenWhenAnotherScreenRefreshedTheCache() = runTest(main.testDispatcher) {
+        val clock = MutableClock()
+        val viewModel = MapViewModel(repository, actionsManager, locationProvider, LatitudeKmCalculator, clock)
+        advanceUntilIdle()
+        repository.cacheIsToday = true
+        clock.advanceBy(Duration.ofDays(1))
+
+        viewModel.appBecameActive()
+        advanceUntilIdle()
+
+        assertEquals(2, repository.fetchCount)
+    }
+
+    @Test
+    fun loadingThePinsLoadsTheSavedFavourites() = runTest(main.testDispatcher) {
+        val event = testEvent("1", dates = listOf(today), location = tePapa)
+        repository.favourites += event
+
+        loadedViewModel(event)
+
+        assertTrue(actionsManager.isEventFavourited("1"))
     }
 
     @Test
@@ -356,6 +382,11 @@ class MapViewModelTest {
         assertEquals(listOf(listOf("kept"), listOf("dropped")), viewModel.pinnedIds())
 
         viewModel.onFavouriteTapped(dropped)
+        advanceUntilIdle()
+
+        assertEquals(listOf(listOf("kept")), viewModel.pinnedIds())
+
+        viewModel.retry()
         advanceUntilIdle()
 
         assertEquals(listOf(listOf("kept")), viewModel.pinnedIds())

@@ -108,14 +108,16 @@ class MapViewModel(
     private var allPins: List<MapPin> = emptyList()
     private var distanceJob: Job? = null
     private var fetchJob: Job? = null
-    private var hasLoaded = false
+
+    /** The day the pins were loaded; null until a fetch succeeds. */
+    private var loadedOn: LocalDate? = null
 
     init {
         viewModelScope.launch { searchText.debouncedSearch().collect(::didTypeSearch) }
         launchFetch()
     }
 
-    /** When the map comes back, refetches only if nothing has loaded yet or the cache isn't from today. */
+    /** When the map comes back, refetches only if the pins or the cache aren't from today. */
     fun appBecameActive() {
         viewModelScope.launch {
             if (fetchJob?.isActive == true) return@launch
@@ -124,7 +126,7 @@ class MapViewModel(
             } catch (_: EventsRepositoryError) {
                 return@launch
             }
-            if (!hasLoaded || !isCacheFromToday) launchFetch()
+            if (loadedOn != LocalDate.now(clock) || !isCacheFromToday) launchFetch()
         }
     }
 
@@ -231,8 +233,11 @@ class MapViewModel(
     /** Events without a location or a date aren't pinned; the selected filters stay applied. */
     private suspend fun fetchEvents() {
         try {
-            allPins = repository.fetchEvents(CachePolicy.UseCacheIfFresh).events.upcomingSorted().groupedByLocation()
-            hasLoaded = true
+            val events = repository.fetchEvents(CachePolicy.UseCacheIfFresh).events.upcomingSorted()
+            allPins = events.groupedByLocation()
+            loadedOn = LocalDate.now(clock)
+            // The Events tab may not exist yet (Android restores straight to this tab), so load the saved state here too.
+            actionsManager.setUp(events)
         } catch (_: EventsRepositoryError) {
             // Offers a retry, unless a sheet or another message is up: a background refetch must not close it.
             _uiState.update { if (it.route == null) it.copy(route = MapDestination.Alert(AlertMessage.RefreshFailed)) else it }
@@ -245,8 +250,12 @@ class MapViewModel(
 
     private fun didFavoriteEvent() {
         if (!_uiState.value.isFavouritesFilterOn) return
+        val filter = FavouritesFilter(actionsManager.favourites.value.mapTo(HashSet()) { it.id })
         _uiState.update { state ->
-            state.copy(pins = state.pins.withEvents { events -> events.filter { actionsManager.isEventFavourited(it.id) } })
+            state.copy(
+                selectedFilters = state.selectedFilters.replacing(filter),
+                pins = state.pins.withEvents { events -> events.filter(filter::matches) },
+            )
         }
     }
 

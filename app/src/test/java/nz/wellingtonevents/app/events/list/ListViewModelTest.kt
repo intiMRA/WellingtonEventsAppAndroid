@@ -29,6 +29,7 @@ import nz.wellingtonevents.app.testing.FakeLocationProvider
 import nz.wellingtonevents.app.testing.FixedClock
 import nz.wellingtonevents.app.testing.LatitudeKmCalculator
 import nz.wellingtonevents.app.testing.MainDispatcherRule
+import nz.wellingtonevents.app.testing.MutableClock
 import nz.wellingtonevents.app.testing.Tomorrow
 import nz.wellingtonevents.app.testing.testEvent
 import org.junit.Assert.assertEquals
@@ -38,6 +39,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import java.io.IOException
+import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
 import kotlin.time.Duration.Companion.seconds
@@ -352,6 +354,21 @@ class ListViewModelTest {
     }
 
     @Test
+    fun unfavouritedEventStaysOutAfterARefresh() = runTest(main.testDispatcher) {
+        val events = arrayOf(testEvent("1"), testEvent("2"))
+        repository.favourites += events
+        val viewModel = loadedViewModel(*events)
+        viewModel.didTapFavouritesFilter()
+        viewModel.onFavouriteTapped(events[0])
+        advanceUntilIdle()
+
+        viewModel.refresh()
+        advanceUntilIdle()
+
+        assertEquals(listOf("2"), viewModel.eventIds)
+    }
+
+    @Test
     fun failedFavouriteShowsAnErrorMessage() = runTest(main.testDispatcher) {
         val viewModel = loadedViewModel(testEvent("1"))
         repository.failFavouriteCalls = true
@@ -527,6 +544,27 @@ class ListViewModelTest {
         repository.cacheIsToday = false
         viewModel.appBecameActive()
         advanceUntilIdle()
+        assertEquals(2, repository.fetchCount)
+    }
+
+    @Test
+    fun appBecameActiveOnALaterDayRefetchesEvenWhenAnotherScreenRefreshedTheCache() = runTest(main.testDispatcher) {
+        val clock = MutableClock()
+        repository.response = EventsResponse(listOf(testEvent("1")), filters = null)
+        val viewModel = ListViewModel(
+            repository = repository,
+            actionsManager = actionsManager,
+            locationProvider = locationProvider,
+            distanceCalculator = LatitudeKmCalculator,
+            clock = clock,
+        )
+        advanceUntilIdle()
+        repository.cacheIsToday = true
+        clock.advanceBy(Duration.ofDays(1))
+
+        viewModel.appBecameActive()
+        advanceUntilIdle()
+
         assertEquals(2, repository.fetchCount)
     }
 

@@ -125,6 +125,11 @@ class BurgerListViewModelTest {
         advanceUntilIdle()
 
         assertEquals(listOf("2"), viewModel.burgerIds)
+
+        viewModel.refresh()
+        advanceUntilIdle()
+
+        assertEquals(listOf("2"), viewModel.burgerIds)
     }
 
     @Test

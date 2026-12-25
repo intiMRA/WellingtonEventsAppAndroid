@@ -281,13 +281,15 @@ class EventDetailsViewModelTest {
     }
 
     @Test
-    fun editWithNoMatchingEntryDoesNothing() = runTest(main.testDispatcher) {
+    fun editWithNoMatchingEntryDropsTheCalendarRecord() = runTest(main.testDispatcher) {
         val viewModel = viewModelInCalendar()
 
         viewModel.onCalendarTapped()
         advanceUntilIdle()
 
         assertNull(viewModel.route)
+        assertTrue(actionsManager.eventsInCalendar.value.isEmpty())
+        assertTrue(repository.calendar.isEmpty())
     }
 
     @Test
