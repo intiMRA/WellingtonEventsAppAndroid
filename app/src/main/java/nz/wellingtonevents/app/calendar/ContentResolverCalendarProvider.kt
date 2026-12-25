@@ -47,13 +47,25 @@ class ContentResolverCalendarProvider(
         ContentUris.parseId(uri)
     }
 
-    override suspend fun events(calendarId: Long, from: Instant, to: Instant): List<CalendarEntry> = access {
+    override suspend fun events(calendarId: Long, from: Instant, to: Instant): List<CalendarEntry> =
+        overlapping("${Events.CALENDAR_ID} = ?", listOf(calendarId.toString()), from, to)
+
+    override suspend fun eventsInVisibleCalendars(from: Instant, to: Instant): List<CalendarEntry> =
+        overlapping("${Events.VISIBLE} = 1", emptyList(), from, to)
+
+    /** Undeleted events matching [calendars] that overlap [from]..[to], soonest first. */
+    private suspend fun overlapping(
+        calendars: String,
+        calendarArguments: List<String>,
+        from: Instant,
+        to: Instant,
+    ): List<CalendarEntry> = access {
         resolver.query(
             Events.CONTENT_URI,
             ENTRY_COLUMNS,
-            "${Events.CALENDAR_ID} = ? AND ${Events.DELETED} = 0 AND ${Events.DTSTART} < ? " +
+            "$calendars AND ${Events.DELETED} = 0 AND ${Events.DTSTART} < ? " +
                 "AND (${Events.DTEND} IS NULL OR ${Events.DTEND} > ?)",
-            arrayOf(calendarId.toString(), to.toEpochMilli().toString(), from.toEpochMilli().toString()),
+            (calendarArguments + to.toEpochMilli().toString() + from.toEpochMilli().toString()).toTypedArray(),
             "${Events.DTSTART} ASC",
         )?.use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.toEntry()) } }.orEmpty()
     }

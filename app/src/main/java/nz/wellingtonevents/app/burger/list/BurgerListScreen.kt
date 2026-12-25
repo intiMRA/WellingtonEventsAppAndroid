@@ -183,7 +183,7 @@ fun BurgerListScreen(
             if (state.isLoading) {
                 LoadingView(Modifier.weight(1f))
             } else {
-                PullToRefreshBox(isRefreshing = state.isRefreshing, onRefresh = actions.onRefresh, modifier = Modifier.weight(1f)) {
+                PullToRefreshBox(isRefreshing = state.isRefreshing || state.isLocating, onRefresh = actions.onRefresh, modifier = Modifier.weight(1f)) {
                     if (state.loadFailed) {
                         LoadFailedView(onRetry = actions.onRetry)
                         return@PullToRefreshBox

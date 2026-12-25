@@ -289,6 +289,19 @@ class BurgerListViewModelTest {
     }
 
     @Test
+    fun applyingADistanceShowsItIsLocatingUntilTheFixArrives() = runTest(main.testDispatcher) {
+        val viewModel = loadedViewModel(testBurger())
+        locationProvider.delay = 10.seconds
+
+        viewModel.didSelectDistance(5.0)
+        runCurrent()
+        assertTrue(viewModel.uiState.value.isLocating)
+
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.isLocating)
+    }
+
+    @Test
     fun refreshKeepsADistanceStillWaitingForALocation() = runTest(main.testDispatcher) {
         val viewModel = loadedViewModel(testBurger())
         locationProvider.delay = 10.seconds

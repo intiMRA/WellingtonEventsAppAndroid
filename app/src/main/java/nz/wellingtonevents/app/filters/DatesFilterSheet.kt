@@ -68,8 +68,9 @@ fun DatesFilterSheet(
                 end = end,
                 quickDate = quick,
                 onStartChange = {
-                    start = it
-                    end = maxOf(end, it)
+                    val moved = DatesSelection(start, end, quick).movingStart(it)
+                    start = moved.startDate
+                    end = moved.endDate
                 },
                 onEndChange = { end = it },
                 onQuickDateTapped = { quick = if (quick == it) null else it },

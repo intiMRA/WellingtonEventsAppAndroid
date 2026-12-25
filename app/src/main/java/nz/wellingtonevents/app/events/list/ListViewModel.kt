@@ -3,6 +3,7 @@ package nz.wellingtonevents.app.events.list
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -83,6 +84,8 @@ data class ListUiState(
     val isRefreshing: Boolean = false,
     /** The feed couldn't be fetched and there is nothing to show. */
     val loadFailed: Boolean = false,
+    /** A distance was applied and the app is waiting for the user's location. */
+    val isLocating: Boolean = false,
     val events: List<EventInfo> = emptyList(),
     val searchText: String = "",
     val selectedFilters: List<EventFilter> = emptyList(),
@@ -264,10 +267,18 @@ class ListViewModel(
     fun didSelectDistance(distanceKm: Double) {
         resetRoute()
         distanceJob?.cancel()
-        distanceJob = viewModelScope.launch {
-            val filter = DistanceFilter(distanceKm, locationProvider.currentLocation(), distanceCalculator)
-            applyFilters(_uiState.value.selectedFilters.replacing(filter))
+        // Lazy, so distanceJob is this job before its body runs: the main dispatcher can run it inline.
+        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            _uiState.update { it.copy(isLocating = true) }
+            try {
+                val filter = DistanceFilter(distanceKm, locationProvider.currentLocation(), distanceCalculator)
+                applyFilters(_uiState.value.selectedFilters.replacing(filter))
+            } finally {
+                if (distanceJob == coroutineContext[Job]) _uiState.update { it.copy(isLocating = false) }
+            }
         }
+        distanceJob = job
+        job.start()
     }
 
     /** Clears the given filters; clearing Date also clears QuickDate. */

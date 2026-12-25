@@ -260,7 +260,7 @@ private fun EventsContent(
     actions: ListActions,
     modifier: Modifier = Modifier,
 ) {
-    PullToRefreshBox(isRefreshing = state.isRefreshing, onRefresh = actions.onRefresh, modifier = modifier) {
+    PullToRefreshBox(isRefreshing = state.isRefreshing || state.isLocating, onRefresh = actions.onRefresh, modifier = modifier) {
         if (state.loadFailed) {
             LoadFailedView(onRetry = actions.onRetry)
             return@PullToRefreshBox

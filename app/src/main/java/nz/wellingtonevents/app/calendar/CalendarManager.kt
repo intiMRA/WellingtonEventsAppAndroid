@@ -70,11 +70,14 @@ class DefaultCalendarManager(
         return burgers.filter { it.matchIn(entries) != null }.mapTo(HashSet()) { it.id }
     }
 
-    /** iOS `retrieveBurger`'s window: the default calendar from now to two months ahead; null with no calendar. */
+    /**
+     * iOS `retrieveBurger`'s window, now to two months ahead, in every visible calendar: the calendar app
+     * chooses where a new burger event goes. Null with no calendar to add to.
+     */
     private suspend fun burgerSearchEntries(): List<CalendarEntry>? {
-        val calendarId = provider.defaultCalendarId() ?: return null
+        provider.defaultCalendarId() ?: return null
         val end = LocalDateTime.now(clock).addingMonths(BURGER_SEARCH_MONTHS).atZone(clock.zone).toInstant()
-        return provider.events(calendarId, from = clock.instant(), to = end)
+        return provider.eventsInVisibleCalendars(from = clock.instant(), to = end)
     }
 
     private fun BurgerModel.matchIn(entries: List<CalendarEntry>): CalendarEntry? =

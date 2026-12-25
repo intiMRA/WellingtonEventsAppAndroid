@@ -13,6 +13,9 @@ import kotlin.time.Duration.Companion.milliseconds
 /** What the Dates sheet opens on, and what it applies: a date range and an optional quick date. */
 data class DatesSelection(val startDate: LocalDate, val endDate: LocalDate, val quickDate: QuickDateType?)
 
+/** The selection with From moved to [date]; a To before it moves with it. */
+fun DatesSelection.movingStart(date: LocalDate): DatesSelection = copy(startDate = date, endDate = maxOf(endDate, date))
+
 /** The applied date range (today when none) and quick date. */
 fun List<EventFilter>.datesSelection(today: LocalDate): DatesSelection {
     val dates = selectedFilter<DateFilter>()

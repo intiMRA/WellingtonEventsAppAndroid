@@ -33,7 +33,17 @@ class FakeCalendarProvider(var calendarId: Long? = 7) : CalendarProvider {
         return inserted.size.toLong()
     }
 
-    override suspend fun events(calendarId: Long, from: Instant, to: Instant): List<CalendarEntry> {
+    /** The calendar ids searched, in order; null for a search of every visible calendar. */
+    val queriedCalendarIds = mutableListOf<Long?>()
+
+    override suspend fun events(calendarId: Long, from: Instant, to: Instant): List<CalendarEntry> =
+        overlapping(calendarId, from, to)
+
+    override suspend fun eventsInVisibleCalendars(from: Instant, to: Instant): List<CalendarEntry> =
+        overlapping(calendarId = null, from, to)
+
+    private fun overlapping(calendarId: Long?, from: Instant, to: Instant): List<CalendarEntry> {
+        queriedCalendarIds += calendarId
         queriedWindows += from to to
         return entries.filter { it.start < to && (it.end == null || it.end > from) }
     }

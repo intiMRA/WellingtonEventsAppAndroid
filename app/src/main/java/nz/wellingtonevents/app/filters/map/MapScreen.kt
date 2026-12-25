@@ -249,7 +249,7 @@ fun MapScreen(
                     onClearTapped = actions.onClearFilter,
                     elevated = true,
                 )
-                if (state.isLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (state.isLoading || state.isLocating) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
         }
     }

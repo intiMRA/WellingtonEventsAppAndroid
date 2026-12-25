@@ -47,6 +47,9 @@ interface CalendarProvider {
     /** Undeleted events in [calendarId] that overlap [from]..[to]. */
     suspend fun events(calendarId: Long, from: Instant, to: Instant): List<CalendarEntry>
 
+    /** Undeleted events in any visible calendar that overlap [from]..[to]. */
+    suspend fun eventsInVisibleCalendars(from: Instant, to: Instant): List<CalendarEntry>
+
     /** The undeleted event [id], or null. */
     suspend fun event(id: Long): CalendarEntry?
 

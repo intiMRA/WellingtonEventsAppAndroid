@@ -727,6 +727,35 @@ class ListViewModelTest {
     }
 
     @Test
+    fun applyingADistanceShowsItIsLocatingUntilTheFixArrives() = runTest(main.testDispatcher) {
+        val viewModel = loadedViewModel(testEvent("1"))
+        locationProvider.delay = 10.seconds
+
+        viewModel.didSelectDistance(50.0)
+        runCurrent()
+        assertTrue(viewModel.uiState.value.isLocating)
+
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.isLocating)
+    }
+
+    @Test
+    fun aNewerDistanceKeepsLocatingAndClearingItStops() = runTest(main.testDispatcher) {
+        val viewModel = loadedViewModel(testEvent("1"))
+        locationProvider.delay = 10.seconds
+        viewModel.didSelectDistance(50.0)
+        runCurrent()
+
+        viewModel.didSelectDistance(5.0)
+        runCurrent()
+        assertTrue(viewModel.uiState.value.isLocating)
+
+        viewModel.clearFilters(listOf(FilterId.Distance))
+        runCurrent()
+        assertFalse(viewModel.uiState.value.isLocating)
+    }
+
+    @Test
     fun refreshKeepsADistanceStillWaitingForALocation() = runTest(main.testDispatcher) {
         val viewModel = loadedViewModel(testEvent("1"))
         locationProvider.delay = 10.seconds

@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import nz.wellingtonevents.app.R
 import nz.wellingtonevents.app.actions.ActionsManager
@@ -33,6 +34,7 @@ import org.junit.Rule
 import org.junit.Test
 import java.time.LocalDate
 import java.time.LocalDateTime
+import kotlin.time.Duration.Companion.seconds
 
 /** iOS has no `MapViewModel` tests; these cover its fetch, grouping, filters and card actions. */
 class MapViewModelTest {
@@ -265,6 +267,19 @@ class MapViewModelTest {
 
         assertNull(viewModel.uiState.value.route)
         assertEquals(listOf(listOf("tomorrow")), viewModel.pinnedIds())
+    }
+
+    @Test
+    fun applyingADistanceShowsItIsLocatingUntilTheFixArrives() = runTest(main.testDispatcher) {
+        val viewModel = loadedViewModel(testEvent("1", dates = listOf(today), location = tePapa))
+        locationProvider.delay = 10.seconds
+
+        viewModel.didSelectDistance(5.0)
+        runCurrent()
+        assertTrue(viewModel.uiState.value.isLocating)
+
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.isLocating)
     }
 
     @Test

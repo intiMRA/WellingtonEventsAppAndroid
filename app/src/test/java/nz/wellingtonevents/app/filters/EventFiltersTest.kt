@@ -112,6 +112,18 @@ class EventFiltersTest {
     }
 
     @Test
+    fun movingFromPastToMovesToWithIt() {
+        val today = LocalDate.now(FixedClock)
+        val selection = DatesSelection(startDate = today, endDate = today.plusDays(2), quickDate = null)
+
+        assertEquals(selection.copy(startDate = today.plusDays(1)), selection.movingStart(today.plusDays(1)))
+        assertEquals(
+            DatesSelection(startDate = today.plusDays(5), endDate = today.plusDays(5), quickDate = null),
+            selection.movingStart(today.plusDays(5)),
+        )
+    }
+
+    @Test
     fun distanceFilterRejectsEventWithNoLocation() {
         val filter = DistanceFilter(10.0, userLocation = Location(-41.29, 174.78), LatitudeKmCalculator)
 

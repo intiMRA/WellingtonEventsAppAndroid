@@ -201,6 +201,13 @@ class CalendarManagerTest {
     }
 
     @Test
+    fun findBurgerSearchesEveryVisibleCalendar() = runTest {
+        manager.findBurger(burger)
+
+        assertEquals(listOf<Long?>(null), provider.queriedCalendarIds)
+    }
+
+    @Test
     fun findBurgerMatchesTitleBeforeNotes() = runTest {
         val byNotes = calendarEntry(id = 1, title = "Other", notes = notes)
         val byTitle = calendarEntry(id = 2, title = "Wellington Wagyu")
