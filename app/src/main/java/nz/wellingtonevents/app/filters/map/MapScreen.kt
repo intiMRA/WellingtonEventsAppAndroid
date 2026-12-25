@@ -1,5 +1,6 @@
 package nz.wellingtonevents.app.filters.map
 
+import android.content.res.Resources
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -34,8 +35,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -418,8 +424,22 @@ private fun EventsMap(
         LaunchedEffect(mapState.cameraMoveReason) {
             if (mapState.cameraMoveReason == CameraMoveReason.Gesture) currentOnMapTouched()
         }
+        // The dots are drawn by the map and have no accessibility nodes, so TalkBack opens them as actions.
+        val mapDescription = stringResource(R.string.a11y_events_map)
+        val resources = LocalResources.current
+        val pinActions = remember(pins, resources) {
+            pins.map { pin ->
+                CustomAccessibilityAction(pin.accessibilityLabel(resources)) {
+                    currentOnPinTapped(pin)
+                    true
+                }
+            }
+        }
         MaplibreMap(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().semantics {
+                contentDescription = mapDescription
+                customActions = pinActions
+            },
             state = mapState,
             interactions = MapInteractions {
                 callbacks {
@@ -447,6 +467,16 @@ private fun EventsMap(
         ) {
             Icon(painterResource(R.drawable.ic_my_location), contentDescription = stringResource(R.string.a11y_recentre_map))
         }
+    }
+}
+
+/** The event's name, or how many events share the pin and where. */
+private fun MapPin.accessibilityLabel(resources: Resources): String {
+    val first = events.first()
+    return if (isOneEvent) {
+        first.name
+    } else {
+        resources.getQuantityString(R.plurals.a11y_events_at_venue, events.size, events.size, first.venue)
     }
 }
 

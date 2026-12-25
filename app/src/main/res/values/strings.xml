@@ -101,6 +101,11 @@
     <string name="a11y_edit_calendar_event">Edit calendar event</string>
     <string name="a11y_open_directions">Get directions</string>
     <string name="a11y_recentre_map">Centre the map on your location</string>
+    <string name="a11y_events_map">Map of events</string>
+    <plurals name="a11y_events_at_venue">
+        <item quantity="one">%1$d event at %2$s</item>
+        <item quantity="other">%1$d events at %2$s</item>
+    </plurals>
     <!-- Accessibility labels for the dietary icons. -->
     <string name="a11y_dietary_vegan">Vegan available</string>
     <string name="a11y_dietary_dairy_free">Dairy free available</string>

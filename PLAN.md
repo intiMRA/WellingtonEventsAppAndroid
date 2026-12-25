@@ -60,6 +60,7 @@ nz.wellingtonevents.app
 | Pull to refresh | Material3 `PullToRefreshBox` with the stock indicator | PullToRefreshView |
 | Colour scheme | MaterialKolor (MIT): a Material 3 scheme generated from the brand accent | Asset-catalog colours |
 | Icons | `material-icons-core` (Apache 2.0) for actions and navigation | SF Symbols and asset icons |
+| Licence notices | AboutLibraries Gradle plugin (Apache 2.0): writes every shipped library's licence into the APK (`res/raw/aboutlibraries.json`) at build time; the release job attaches the same file to the GitHub Release | Not needed on the App Store build |
 | Tests | JUnit4, kotlinx-coroutines-test | Swift Testing |
 
 The Google Maps SDK and Google Places are **not used**: both need a billing account.
@@ -195,10 +196,11 @@ Each phase ends with the app building, its tests passing, and a `/harness` revie
 - `categoryReportUrl` and `categoryReportToken` are read from `local.properties`, else from Gradle properties.
 - `.github/workflows/ci.yml` runs on pushes to `main` and on pull requests. `.github/workflows/release.yml` runs on a
   `v*` tag that must equal `v` + `versionName`: it builds, tests and lints, checks the APK is signed with the release
-  key, then publishes `welly-<version>.apk` as a GitHub Release.
+  key, then publishes `welly-<version>.apk` and the third-party licence notices as a GitHub Release.
 - Repository secrets for the release job: `WELLY_RELEASE_KEYSTORE_BASE64` (`base64 -i ~/.android/welly-release.jks`),
   `WELLY_RELEASE_STORE_PASSWORD`, `WELLY_RELEASE_KEY_ALIAS`, `WELLY_RELEASE_KEY_PASSWORD`,
   `CATEGORY_REPORT_URL` and `CATEGORY_REPORT_TOKEN`. All six are required: the job fails when one is missing.
+- The release job also refuses a tag that isn't on `main` or whose `versionCode` isn't higher than the previous tag's.
 - To release: bump `versionCode` and `versionName` in `app/build.gradle.kts`, commit, then push tag `v<versionName>`.
 
 ## 6. Permissions
@@ -277,7 +279,8 @@ Location and calendar are runtime-requested; the rationale says what the iOS usa
 | Failed fetch | Silent: the list stays, or reads "No events found" on a first load; the burger list goes blank | A first load that fails shows a message with "Try again"; a failed refresh keeps the list and shows a snackbar with Retry; an empty burger list reads "No burgers found" | Android apps report a failed load and offer a retry |
 | Share | The URL alone | The URL, with the event or burger name as the share sheet's title and subject | The Android share sheet previews a title |
 | Toggle button labels | None | Fixed labels ("Favourite", "In calendar", "Favourites only"); the toggle announces on or off | TalkBack reads a toggle's state itself |
-| Map pins with TalkBack | MapKit annotations are accessibility elements titled with the event name | Pins are drawn in a MapLibre layer and have no accessibility node; the same events are reachable from the Events tab | MapLibre Compose layers expose no semantics; known limitation |
+| Map pins with TalkBack | MapKit annotations are accessibility elements titled with the event name | Pins are drawn in a MapLibre layer and have no accessibility node, so the map offers each pin as a TalkBack action (the event's name, or "3 events at <venue>") | MapLibre Compose layers expose no semantics |
+| Time zone | Feed times are read in the device's zone | Read as Pacific/Auckland wherever the device is, so "today", past dates and calendar entries match Wellington | The feed's times are Wellington wall-clock times |
 | Wide screens | Cards halve on a regular size class (two columns) | As many card columns as fit at 320 dp or wider each | Material adaptive layout |
 | Search after process death | Not applicable | The search text is kept in saved state and applied again when Android restores the app; the other filters start cleared | Android can kill a backgrounded app and restore its screens |
 | Favourites clean-up after a fetch | Stored favourites and calendar records are pruned against the list as filtered, so a pull to refresh under a filter or search deletes the ones it hides | Pruned against the whole feed | iOS bug |

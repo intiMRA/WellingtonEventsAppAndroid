@@ -34,15 +34,18 @@ import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import java.time.Clock
 import java.time.Duration
+import java.time.ZoneId
 
 /** The request timeout of the iOS app's network layer. */
 private val REQUEST_TIMEOUT: Duration = Duration.ofSeconds(30)
+private val WELLINGTON_ZONE: ZoneId = ZoneId.of("Pacific/Auckland")
 
 private val Context.appDataStore: DataStore<Preferences> by preferencesDataStore(name = "wellington_events")
 
 /** Builds the app's long-lived objects by hand (no DI framework). One per process, owned by the Application. */
 class AppContainer(context: Context) {
-    val clock: Clock = Clock.systemDefaultZone()
+    /** The feed's dates are Wellington wall-clock times, so the app reads the time there, wherever the device is. */
+    val clock: Clock = Clock.system(WELLINGTON_ZONE)
 
     val locationProvider: LocationProvider = FrameworkLocationProvider(context.applicationContext)
 

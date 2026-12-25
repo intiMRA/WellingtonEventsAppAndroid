@@ -29,7 +29,7 @@ data class Location(
 )
 
 /**
- * One event. [dates] are upcoming wall-clock times in the device time zone, de-duplicated and in feed
+ * One event. [dates] are upcoming Wellington wall-clock times, de-duplicated and in feed
  * order (see [EventDecoder]).
  */
 data class EventInfo(
